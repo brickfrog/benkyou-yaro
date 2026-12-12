@@ -1,0 +1,41 @@
+schema_version = "1"
+
+[task]
+id = "indices-gap-01"
+concept_id = "longest_gap"
+kind = "kata"
+guidance_level = "blank"
+generated_by = "benkyou"
+
+[limits]
+setup_secs = 10
+learner_secs = 15
+check_secs = 15
+
+[workspace]
+run_cmd = "python3 -B solution.py"
+
+[verify]
+cmd = "python3 -B -m check.cases"
+must_pass = ["correctness"]
+hidden = true
+
+[[known_bad]]
+id = "consecutive_only"
+trap = "Measures only gaps between consecutive matches."
+files."solution.py" = """
+def longest_gap(readings):
+    last, best = {}, 0
+    for j, x in enumerate(readings):
+        best = max(best, j - last.get(x, j))
+        last[x] = j
+    return best
+"""
+
+[[known_bad]]
+id = "inclusive_count"
+trap = "Counts positions including both endpoints."
+files."solution.py" = """
+def longest_gap(readings):
+    return max([j-i+1 for j, x in enumerate(readings) for i in range(j) if readings[i] == x] or [0])
+"""

@@ -16,6 +16,8 @@ use crate::graph::{EdgeType, Graph, Kind, NodeId, Verdict};
 /// What the agent is being asked to produce.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OrderKind {
+    /// Questions, worked examples and transfer practice for the study room.
+    Study,
     /// Flashcards for a concept the learner has unlocked.
     Cards,
     /// A graded exercise directory.
@@ -27,17 +29,19 @@ pub enum OrderKind {
 impl OrderKind {
     pub fn parse(s: &str) -> Result<Self, String> {
         match s {
+            "study" => Ok(Self::Study),
             "cards" => Ok(Self::Cards),
             "exercise" => Ok(Self::Exercise),
             "probe" => Ok(Self::Probe),
             other => Err(format!(
-                "order: kind must be cards|exercise|probe, got `{other}`"
+                "order: kind must be study|cards|exercise|probe, got `{other}`"
             )),
         }
     }
 
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Study => "study",
             Self::Cards => "cards",
             Self::Exercise => "exercise",
             Self::Probe => "probe",
@@ -103,19 +107,60 @@ fn rejected_probe(graph: &Graph, node: &str) -> Option<String> {
 /// replacement probe already worked, so the node drops off the list.
 pub fn probes_needing_rewrite(graph: &Graph) -> Vec<NodeId> {
     let mut out: Vec<NodeId> = Vec::new();
-    for node in graph.nodes.iter().map(|n| &n.id) {
+    for node in &graph.nodes {
         let last = graph
             .state
             .evidence
             .iter()
             .rev()
-            .find(|e| &e.node == node)
-            .map(|e| &e.verdict);
-        if last == Some(&Verdict::Skip) {
-            out.push(node.clone());
+            .find(|e| e.node == node.id);
+        if last.is_some_and(|e| e.verdict == Verdict::Skip && e.probe == node.probe) {
+            out.push(node.id.clone());
         }
     }
     out
+}
+
+/// Prerequisite assumptions and the next level of help use actual practice.
+/// Leave the original interview intact in the saved graph.
+pub fn with_progress(
+    graph: &Graph,
+    fluencies: &crate::sched::Fluencies,
+    kind: OrderKind,
+    node: &str,
+    count: usize,
+) -> Result<Value, String> {
+    let mut view = graph.clone();
+    view.state.known = crate::progress::ready(graph, fluencies);
+    view.state
+        .unknown
+        .retain(|id| !view.state.known.contains(id));
+    let last = fluencies
+        .get(node)
+        .and_then(crate::progress::latest_attempt);
+    match last {
+        Some(r) if r.score == 1.0 => {
+            // A successful guided attempt earns a chance without the answer.
+            view.state.unknown.remove(node);
+            if r.guidance != Some(crate::exercise::Guidance::Worked) {
+                view.state.known.insert(node.into());
+            }
+        }
+        Some(_) => {
+            view.state.known.remove(node);
+            view.state.unknown.remove(node);
+        }
+        None if graph.state.known.contains(node) => {
+            view.state.known.insert(node.into());
+        }
+        None => {}
+    }
+    let mut order = build(&view, kind, node, count)?;
+    order["context"]["resolved"] = json!({
+        "known": graph.counts().0, "unknown": graph.counts().1, "of": graph.nodes.len()
+    });
+    order["context"]["last_attempt"] = json!(last);
+    Ok(order)
 }
 
 /// Build the order for `node`.
@@ -159,6 +204,7 @@ pub fn build(graph: &Graph, kind: OrderKind, node: &str, count: usize) -> Result
     });
 
     let work = match kind {
+        OrderKind::Study => study_order(n.id.as_str(), count)?,
         OrderKind::Cards => cards_order(n.id.as_str(), count),
         OrderKind::Exercise => exercise_order(graph, n.id.as_str()),
         OrderKind::Probe => probe_order(graph, n.id.as_str())?,
@@ -177,11 +223,61 @@ pub fn build(graph: &Graph, kind: OrderKind, node: &str, count: usize) -> Result
             "goals": n.goals,
             "cost_minutes": n.cost_minutes,
             "probe": n.probe,
+            "gradable": n.gradable,
         },
         "context": context,
         "write": work.0,
         "submit": work.1,
     }))
+}
+
+fn study_order(id: &str, count: usize) -> Result<(Value, Value), String> {
+    if !(1..=100).contains(&count) {
+        return Err("order: choose 1–100 study activities".into());
+    }
+    let write = json!({
+        "format":"JSON array of new activities. Use a new, stable id for each question.",
+        "count":count,
+        "template":{"node":id,"id":"<unique-id>","prompt":"<task the learner sees>","seconds":60,
+            "hint":"<optional first step>","explanation":"<feedback after an attempt>","source":"<optional source>"},
+        "choose_fields_by_kind":{
+            "lesson":{"body":"<one worked example>"},
+            "recall":{"answers":["<acceptable answer>","<alternative>"],"case_sensitive":false},
+            "choice":{"choices":["<one>","<two>","<three>"],"answer":"<one>"},
+            "number":{"value":1.5,"tolerance":0.01,"unit":"<optional displayed unit>"},
+            "sequence":{"parts":["<first>","<second>","<third>"],"separator":" "},
+            "self":{"rubric":["<observable success criterion>"],"sample":"<one defensible response>"},
+            "code":{"exercise":"<full digest returned by benkyou gate>"}
+        },
+        "rules":[
+            "Use only formats that fit the subject. Include kind and its fields on each item. Omit unused optional fields.",
+            "For new material use a short explanation, an achievable check and a transfer problem. For demonstrated material start with a new application.",
+            "Put solutions and rubrics in feedback fields. Keep instructions self-contained and do not hint at the next answer.",
+            "Check every key and unit. Include acceptable spellings when appropriate. Use self for judgments that need a person.",
+            "An executable exercise must pass benkyou gate and have a matching concept_id. Request order --kind exercise for its contract.",
+            "Use only the listed prerequisites. Preserve the existing ids, notes and prior work."
+        ]
+    });
+    Ok((write,json!("benkyou add <goal> --from <items.json> --preview\nbenkyou add <goal> --from <items.json>\nbenkyou next <goal>")))
+}
+
+/// Show a tutor what has already been asked. Leave out answer keys,
+/// private session text and the contents of any submitted program.
+pub fn add_material(order: &mut Value, course: &crate::study::Course, node: &str) {
+    let prompts: Vec<_> = course
+        .items
+        .iter()
+        .filter(|i| i.node == node)
+        .map(|i| json!({"id":i.id, "kind":i.kind(), "prompt":i.prompt}))
+        .collect();
+    order["context"]["existing_material"] = json!(prompts);
+    if order["order"] == "exercise" {
+        order["attach"] = json!({
+            "after_validation": "Use the full validated digest. Give the new activity its own id. Preview the addition before appending it to this goal.",
+            "items":[{"id":"<new-id>", "node":node, "kind":"code","prompt":"<question>", "exercise":"<digest>"}],
+            "submit": "benkyou add <goal> --from <items.json> --preview\nbenkyou add <goal> --from <items.json>"
+        });
+    }
 }
 
 fn cards_order(id: &str, count: usize) -> (Value, Value) {
@@ -198,7 +294,7 @@ fn cards_order(id: &str, count: usize) -> (Value, Value) {
             "tags": ["optional"],
         },
         "rules": [
-            "Note identity is concept_id + role, never the text. At most one card per \
+            "Note identity is deck + concept_id + role. At most one card per \
              role, and rewriting a card later updates it in place instead of orphaning \
              its review history — so pick the role deliberately.",
             "definition: what it is. application: when you would reach for it. \
@@ -288,15 +384,14 @@ fn exercise_order(graph: &Graph, id: &str) -> (Value, Value) {
             .to_string(),
     );
     rules.push(
-        "The gate only proves an empty stub fails. Before submitting, check by hand that \
-         a plausible wrong answer is rejected and a differently-written correct one is \
-         accepted. An exercise that only rejects a blank file is worthless."
+        "Every named mistake needs a unique id, a description and a workspace different \
+         from the starter and every other mistake. A timeout does not count. Also try a \
+         differently written correct answer to catch an overly strict grader."
             .to_string(),
     );
 
     let write = json!({
-        // Relative to wherever the user keeps their exercise library. This tool ships
-        // no exercises: the library is theirs, and its root is not ours to name.
+        // Relative to wherever the learner keeps their exercise sources.
         "path": format!("exercises/{id}/<slug>/"),
         "layout": {
             "task.toml": "metadata, limits, and the verification contract",
@@ -543,8 +638,8 @@ mod tests {
     fn only_a_probe_whose_latest_verdict_is_a_skip_needs_rewriting() {
         let mut g = chain();
         let mut state = g.state.clone();
-        assess::record(&g, &mut state, "b", Verdict::Skip, "bad", "t0");
-        assess::record(&g, &mut state, "c", Verdict::Skip, "also bad", "t1");
+        assess::record(&g, &mut state, "b", Verdict::Skip, "probe for b", "t0");
+        assess::record(&g, &mut state, "c", Verdict::Skip, "probe for c", "t1");
         g.state = state;
         assert_eq!(probes_needing_rewrite(&g), vec!["b", "c"]);
 
@@ -553,6 +648,9 @@ mod tests {
         assess::record(&g, &mut state, "b", Verdict::Pass, "the rewrite", "t2");
         g.state = state;
         assert_eq!(probes_needing_rewrite(&g), vec!["c"]);
+        // The replacement has not yet been asked. Do not commission it twice.
+        g.nodes[2].probe = "New wording".into();
+        assert!(probes_needing_rewrite(&g).is_empty());
     }
 
     #[test]
@@ -603,7 +701,12 @@ mod tests {
         let mut state = g.state.clone();
         assess::record(&g, &mut state, "b", Verdict::Skip, "bad", "t0");
         g.state = state;
-        for kind in [OrderKind::Cards, OrderKind::Exercise, OrderKind::Probe] {
+        for kind in [
+            OrderKind::Study,
+            OrderKind::Cards,
+            OrderKind::Exercise,
+            OrderKind::Probe,
+        ] {
             let o = build(&g, kind, "b", 2).expect("no order");
             assert_eq!(o["order"], kind.as_str());
             assert_eq!(o["node"]["id"], "b");

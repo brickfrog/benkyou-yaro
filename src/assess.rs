@@ -383,6 +383,27 @@ pub fn asked(state: &State) -> BTreeSet<NodeId> {
         .collect()
 }
 
+/// Old probes remain in evidence after a regeneration. Only current
+/// questions consume the budget. A pass reopened by a new prerequisite
+/// needs a fresh decision even when the probe's wording has not changed.
+pub fn asked_current(graph: &Graph) -> BTreeSet<NodeId> {
+    let mut seen = BTreeSet::new();
+    graph
+        .state
+        .evidence
+        .iter()
+        .rev()
+        .filter(|e| e.source == SOURCE_ASSESS && seen.insert(&e.node))
+        .filter(|e| graph.node(&e.node).is_some_and(|n| n.probe == e.probe))
+        .filter(|e| {
+            e.verdict != Verdict::Pass
+                || graph.state.known.contains(&e.node)
+                || graph.state.unknown.contains(&e.node)
+        })
+        .map(|e| e.node.clone())
+        .collect()
+}
+
 /// What [`declare`] could not take at face value.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Declaration {

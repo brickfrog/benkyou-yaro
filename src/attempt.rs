@@ -7,9 +7,9 @@
 //! They are two commands rather than one because the learner does the work in
 //! between — in their own editor, on their own clock. See DESIGN.md §3.
 
+use crate::progress::{Review, Source};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::exercise::{self, Task, Verdict};
 use crate::gate::{copy_dir, CHECK, OUT, WORK};
@@ -20,6 +20,8 @@ use crate::run::{Access, Backend, Job};
 /// Carries the reward file's text because a hidden grade destroys the directory it
 /// was written in: the detail the learner is owed has to survive the cleanup.
 pub struct Attempt {
+    pub digest: String,
+    pub submission: String,
     pub verdict: Verdict,
     pub reward: Option<String>,
     pub check_stdout: String,
@@ -71,7 +73,8 @@ pub fn open(exercise_dir: &Path, root: &Path, backend: &Backend) -> Result<PathB
 /// over the reference on the first run. Without it, the run is left beside their
 /// workspace to be picked over.
 ///
-/// Either way `work/` is the one directory never written to.
+/// A visible checker can write build products into `work/`. Both browser
+/// editors use a separate copy to preserve the learner's working tree.
 ///
 /// Refuses an ungated or edited exercise for the same reason [`open`] does, and with
 /// more at stake: a grader nobody proved discriminating would still write a score into
@@ -82,19 +85,42 @@ pub fn grade(
     root: &Path,
     backend: &Backend,
 ) -> Result<Attempt, String> {
-    exercise::require_current(exercise_dir, backend)?;
+    grade_workspace(exercise_dir, task, root, backend, task.verify.hidden)
+}
+
+pub(crate) fn grade_copy(
+    exercise_dir: &Path,
+    task: &Task,
+    root: &Path,
+    backend: &Backend,
+) -> Result<Attempt, String> {
+    grade_workspace(exercise_dir, task, root, backend, true)
+}
+
+fn grade_workspace(
+    exercise_dir: &Path,
+    task: &Task,
+    root: &Path,
+    backend: &Backend,
+    private_copy: bool,
+) -> Result<Attempt, String> {
+    let digest = exercise::require_current(exercise_dir, backend)?;
     let work = root.join(WORK);
     if !work.exists() {
         return Err(format!("{}: no workspace here yet", work.display()));
     }
-    if !task.verify.hidden {
-        return grade_in(exercise_dir, task, root, backend);
+    if work.is_symlink() || !work.is_dir() {
+        return Err(format!(
+            "{}: expected a workspace directory",
+            work.display()
+        ));
     }
-    let sealed = throwaway_dir()?;
-    copy_dir(&work, &sealed.join(WORK))?;
-    let result = grade_in(exercise_dir, task, &sealed, backend);
-    let _ = fs::remove_dir_all(&sealed);
-    result
+    if !private_copy {
+        return grade_in(exercise_dir, task, root, backend, digest);
+    }
+    let sealed = crate::store::Scratch::new(&std::env::temp_dir())?;
+    copy_dir(&work, &sealed.path().join(WORK))?;
+    grade_in(exercise_dir, task, sealed.path(), backend, digest)
 }
 
 /// Run the grader against a prepared root. `check/` is re-copied and `out/` cleared
@@ -105,7 +131,9 @@ fn grade_in(
     task: &Task,
     root: &Path,
     backend: &Backend,
+    digest: String,
 ) -> Result<Attempt, String> {
+    let submission = crate::digest::workspace(&root.join(WORK))?;
     let deps = crate::deps::require(&task.deps, crate::deps::Runtime::of(backend))?;
     let check = root.join(CHECK);
     let out = root.join(OUT);
@@ -128,7 +156,7 @@ fn grade_in(
         )
         .with_deps(deps.as_deref()),
     )?;
-    let reward = fs::read_to_string(out.join(&task.verify.reward)).ok();
+    let reward = crate::gate::read_reward(&out, &task.verify.reward)?;
     let verdict = exercise::grade(
         &task.verify,
         outcome.exit_code,
@@ -137,21 +165,13 @@ fn grade_in(
     );
 
     Ok(Attempt {
+        digest,
+        submission,
         verdict,
         reward,
         check_stdout: outcome.stdout,
         check_stderr: outcome.stderr,
     })
-}
-
-fn throwaway_dir() -> Result<PathBuf, String> {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|e| e.to_string())?
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!("benkyou-grade-{}-{nanos}", std::process::id()));
-    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    Ok(dir)
 }
 
 /// What an attempt is worth as practice, or `None` when the run says nothing about
@@ -177,40 +197,28 @@ pub fn practice_score(verdict: &Verdict) -> Option<f32> {
     }
 }
 
-/// What crediting one attempt did to the schedule.
-pub struct Credited {
-    pub node: String,
-    pub score: f32,
-    pub mastery: Option<f32>,
-    /// A set, not a list: `record_attempt` credits each ancestor once, and the
-    /// ordering is what makes the CLI's output diffable between runs.
-    pub also_credited: std::collections::BTreeSet<String>,
-}
-
-/// Record a graded attempt against a goal's fluency, returning what moved.
-///
-/// This lives here rather than in the CLI because `grade` is no longer the only
-/// caller: the browser runner submits through the same path, and a second copy of
-/// this would be a second answer to "what does passing a kata do to the schedule".
-///
-/// Refuses a concept the graph does not contain. A score recorded against a node
-/// nobody declared is a score nothing will ever read again, and silently accepting
-/// it hides a typo in the exercise's `concept_id` until the schedule looks wrong.
-pub fn credit(goal_path: &Path, concept: &str, score: f32, today: i64) -> Result<Credited, String> {
-    let graph = crate::store::load_graph(goal_path)?;
-    if !graph.contains(concept) {
-        return Err(format!("no node `{concept}` in {}", goal_path.display()));
+impl Attempt {
+    pub fn review(&self, task: &Task, day: i64) -> Option<Review> {
+        Some(Review {
+            source: Source::Exercise,
+            item: self.digest.clone(),
+            submission: self.submission.clone(),
+            score: practice_score(&self.verdict)?,
+            assisted: task.task.guidance_level != exercise::Guidance::Blank,
+            guidance: Some(task.task.guidance_level),
+            day,
+            interval: None,
+            scheduled: None,
+        })
     }
-    let fpath = crate::store::fluency_path(goal_path);
-    let mut fluencies = crate::store::load_fluencies(&fpath)?;
-    let cfg = crate::sched::SchedConfig::default();
-    let also_credited =
-        crate::sched::record_attempt(&graph, &mut fluencies, concept, score, today, &cfg);
-    crate::store::save_fluencies(&fpath, &fluencies)?;
-    Ok(Credited {
-        node: concept.to_string(),
-        score,
-        mastery: fluencies.get(concept).map(|f| f.mastery),
-        also_credited,
-    })
+
+    pub fn credit(
+        &self,
+        goal: &Path,
+        task: &Task,
+    ) -> Result<Option<crate::progress::Credit>, String> {
+        self.review(task, crate::store::today())
+            .map(|review| crate::progress::record(goal, &task.task.concept_id, review))
+            .transpose()
+    }
 }

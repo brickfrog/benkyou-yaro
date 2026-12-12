@@ -4,3 +4,9 @@
 # Gate verdicts are local evidence: earned on this machine, against these bytes,
 # by this binary. Committing one ships a stamp nobody else can check.
 .gate.json
+
+# Personal practice and resumable sessions next to a file-based course.
+*.fluency.json
+*.session.json
+.*.json.lock
+.benkyou-*.tmp

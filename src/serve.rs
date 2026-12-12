@@ -1,7 +1,7 @@
-//! A minimal HTTP/1.1 server for the local exercise page.
+//! A minimal HTTP/1.1 server for the local study room and exercise queue.
 //!
 //! This exists because the alternative was a dependency. The page needs to talk to
-//! the process that owns the `Runner`, and the whole conversation is six JSON
+//! the process that owns the `Runner`, and the whole conversation uses JSON
 //! endpoints on loopback for one person — an async runtime and a routing framework
 //! would be two orders of magnitude more code than the thing they carry.
 //!
@@ -23,7 +23,7 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 /// Largest body accepted. Files edited in the page are source text; anything past
 /// this is a mistake or an attack, and either way there is no reason to buffer it.
@@ -148,9 +148,8 @@ pub struct Server {
 /// The address is `127.0.0.1` and never `0.0.0.0`. This is the primary containment
 /// property of the whole server: bound this way the socket is unreachable from the
 /// network, from other hosts on the LAN, and from anything outside the machine's
-/// network namespace, so the token only has to defend against other software running
-/// as the same user. Binding a wildcard address would put a shell-equivalent endpoint
-/// on the network — the token is not strong enough to be the only thing in the way.
+/// network namespace. The per-server token provides a second check for
+/// requests originating on this machine.
 ///
 /// `port` 0 asks the OS for a free port; read it back with [`Server::port`].
 pub fn bind(port: u16) -> Result<Server, String> {
@@ -163,50 +162,9 @@ pub fn bind(port: u16) -> Result<Server, String> {
     Ok(Server {
         listener,
         port,
-        token: mint_token(),
+        token: crate::store::nonce()?,
         shutdown: Arc::new(AtomicBool::new(false)),
     })
-}
-
-/// Mint a 128-bit token, hex-encoded.
-///
-/// This is NOT cryptographic randomness. It is the wall clock in nanoseconds, the
-/// address of a fresh heap allocation, and the process id, run through a bit mixer.
-/// An attacker who knows roughly when the process started and can guess the
-/// allocator's layout could search a far smaller space than 2^128.
-///
-/// That is accepted deliberately, and only because of what the token has to defend:
-/// the listener is loopback-bound and the machine has one user, so the threat is a
-/// stray web page in that user's own browser probing localhost ports — which cannot
-/// read the token from the terminal, cannot read the process's memory, and gets one
-/// guess per request against a server that only lives for the length of a practice
-/// session. Pulling in a CSPRNG would mean a dependency; `/dev/urandom` would mean a
-/// filesystem read that fails differently on every platform. If this server ever
-/// stops being loopback-only, this function is the first thing that must change.
-fn mint_token() -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let heap = Box::new(0u8);
-    let addr = &*heap as *const u8 as usize as u64;
-    let pid = std::process::id() as u64;
-    let again = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.subsec_nanos())
-        .unwrap_or(0) as u64;
-
-    let lo = mix(nanos as u64 ^ addr ^ pid.rotate_left(17));
-    let hi = mix((nanos >> 64) as u64 ^ addr.rotate_left(32) ^ again ^ mix(lo));
-    format!("{lo:016x}{hi:016x}")
-}
-
-/// splitmix64's finalizer: avalanches the low-entropy inputs above so the hex output
-/// does not visibly expose the clock.
-fn mix(mut x: u64) -> u64 {
-    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    x ^ (x >> 31)
 }
 
 impl Server {
@@ -615,7 +573,7 @@ fn reason(status: u16) -> &'static str {
 /// `GET /api/exercise/0` would show the learner a stale file after a save.
 fn write_response(stream: &mut TcpStream, resp: &Response) {
     let head = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n",
         resp.status,
         reason(resp.status),
         resp.content_type,
@@ -844,7 +802,7 @@ mod tests {
 
     #[test]
     fn token_is_128_bits_of_hex() {
-        let t = mint_token();
+        let t = crate::store::nonce().unwrap();
         assert_eq!(t.len(), 32);
         assert!(t.chars().all(|c| c.is_ascii_hexdigit()));
     }

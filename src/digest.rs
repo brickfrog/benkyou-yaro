@@ -207,13 +207,14 @@ pub fn exercise_digest(dir: &Path) -> Result<String, String> {
         // "gated" and "hashable" the same set of trees.
         let meta = match fs::symlink_metadata(&path) {
             Ok(m) => m,
-            Err(_) => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("{}: {e}", path.display())),
         };
         if meta.file_type().is_symlink() {
             return Err(format!("{}: symbolic link in an exercise", path.display()));
         }
         if !meta.is_file() {
-            continue;
+            return Err(format!("{}: expected a regular file", path.display()));
         }
         let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         feed(&mut h, name, executable(&meta), &bytes);
@@ -221,8 +222,16 @@ pub fn exercise_digest(dir: &Path) -> Result<String, String> {
 
     for name in DIRS {
         let root = dir.join(name);
-        if !root.exists() {
-            continue;
+        match fs::symlink_metadata(&root) {
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => {
+                return Err(format!(
+                    "{}: expected a directory without symbolic links",
+                    root.display()
+                ))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("{}: {e}", root.display())),
         }
         let mut entries = Vec::new();
         walk(&root, name, &mut entries)?;
@@ -237,6 +246,27 @@ pub fn exercise_digest(dir: &Path) -> Result<String, String> {
     Ok(hex(&h.finish()))
 }
 
+/// Identity of exactly the workspace about to be checked. Files carrying
+/// generated Python bytecode must not turn a re-submit into a fresh solution.
+pub fn workspace(dir: &Path) -> Result<String, String> {
+    let mut h = Sha256::new();
+    let mut entries = Vec::new();
+    walk(dir, "", &mut entries)?;
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    for (rel, kind, bytes) in entries {
+        if !rel.split('/').any(|p| p == "__pycache__") {
+            feed(&mut h, &rel, kind, &bytes);
+        }
+    }
+    Ok(hex(&h.finish()))
+}
+
+pub fn hash(bytes: &[u8]) -> String {
+    let mut h = Sha256::new();
+    h.update(bytes);
+    hex(&h.finish())
+}
+
 /// One record in the hashed stream: kind, then a length-prefixed path, then
 /// length-prefixed content.
 ///
@@ -248,7 +278,7 @@ pub fn exercise_digest(dir: &Path) -> Result<String, String> {
 ///
 /// The kind byte carries the same weight one level up: a directory `x` and an empty
 /// file `x` are otherwise identical records.
-fn feed(h: &mut Sha256, rel: &str, kind: u8, bytes: &[u8]) {
+pub(crate) fn feed(h: &mut Sha256, rel: &str, kind: u8, bytes: &[u8]) {
     h.update(&[kind]);
     h.update(&(rel.len() as u64).to_le_bytes());
     h.update(rel.as_bytes());
@@ -282,7 +312,10 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<(String, u8, Vec<u8>)>) -> Resul
     for entry in read {
         let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
         let path = entry.path();
-        let name = entry.file_name().to_string_lossy().into_owned();
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| format!("{}: file names must be valid UTF-8", dir.display()))?;
         let rel = format!("{prefix}/{name}");
         // Not `metadata`: that follows links, and a link has to be seen to be refused.
         let meta = fs::symlink_metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;

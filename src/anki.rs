@@ -61,6 +61,48 @@ pub fn note_guid(concept_id: &str, role: Role) -> String {
     format!("benkyou:{concept_id}:{}", role.as_str())
 }
 
+/// Deck and concept are separate parts of identity. Encoding the pair
+/// also keeps authored text out of the GUID field and the main query.
+pub fn scoped_guid(deck: &str, concept: &str, role: Role) -> String {
+    let bytes = serde_json::to_vec(&(deck, concept)).expect("strings serialize");
+    format!(
+        "benkyou:v2:{}:{}",
+        crate::digest::hash(&bytes),
+        role.as_str()
+    )
+}
+
+pub fn validate_cards(cards: &[Card], deck: &str) -> Result<(), String> {
+    if deck.trim().is_empty() || deck.chars().any(char::is_control) {
+        return Err("a deck needs a name".into());
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    for card in cards {
+        if card.concept_id.trim().is_empty() || card.concept_id.chars().any(char::is_control) {
+            return Err("a card needs a concept id".into());
+        }
+        if !ids.insert((&card.concept_id, card.role)) {
+            return Err(format!(
+                "duplicate card for {} / {}",
+                card.concept_id,
+                card.role.as_str()
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn search_literal(text: &str) -> String {
+    let mut literal = String::new();
+    for c in text.chars() {
+        if matches!(c, '\\' | '"' | '*' | '_') {
+            literal.push('\\');
+        }
+        literal.push(c);
+    }
+    literal
+}
+
 /// Anki tags are whitespace-delimited, so a tag containing a space silently becomes
 /// two tags. Collapse anything that would split.
 pub fn normalize_tag(tag: &str) -> String {
@@ -169,7 +211,10 @@ impl Card {
             self.example.as_deref().map(sanitize).unwrap_or_default(),
         );
         fields.insert("Concept".into(), sanitize(&self.concept_id));
-        fields.insert("BenkyouGuid".into(), note_guid(&self.concept_id, self.role));
+        fields.insert(
+            "BenkyouGuid".into(),
+            scoped_guid(deck, &self.concept_id, self.role),
+        );
 
         let mut tags: Vec<String> = self
             .tags
@@ -304,14 +349,45 @@ impl AnkiConnect {
             .ok_or_else(|| "version was not a number".into())
     }
 
-    /// Find the note carrying this GUID, if it already exists.
-    pub fn find_by_guid(&self, guid: &str) -> Result<Option<u64>, String> {
-        let query = format!("BenkyouGuid:\"{guid}\"");
+    /// Migrate an older GUID in place only when the match and its deck
+    /// are unambiguous. Verify the returned fields before any update.
+    fn find_existing(&self, note: &Note, legacy: &str) -> Result<Option<u64>, String> {
+        let guid = &note.fields["BenkyouGuid"];
+        let deck = search_literal(&note.deck_name);
+        let old = search_literal(legacy);
+        let query = format!(
+            r#""deck:{deck}" -"deck:{deck}::*" ("BenkyouGuid:{guid}" or "BenkyouGuid:{old}")"#
+        );
         let found = self.call("findNotes", serde_json::json!({ "query": query }))?;
-        Ok(found
+        let ids = found.as_array().ok_or("invalid findNotes result")?;
+        let id = match ids.as_slice() {
+            [] => return Ok(None),
+            [value] => value.as_u64().ok_or("invalid note id")?,
+            _ => return Err("multiple notes match, resolve the duplicate before pushing".into()),
+        };
+        let info = self.call("notesInfo", serde_json::json!({"notes": [id]}))?;
+        let existing = &info[0];
+        let field = existing["fields"]["BenkyouGuid"]["value"].as_str();
+        if existing["noteId"] != id
+            || existing["modelName"] != note.model_name
+            || !(field == Some(guid) || field == Some(legacy))
+        {
+            return Err("existing note identity or model differs, left unchanged".into());
+        }
+        let cards = existing["cards"]
             .as_array()
-            .and_then(|a| a.first())
-            .and_then(|v| v.as_u64()))
+            .ok_or("missing cards in notesInfo")?;
+        let info = self.call("cardsInfo", serde_json::json!({"cards":cards}))?;
+        let details = info.as_array().ok_or("invalid cardsInfo result")?;
+        if details.is_empty()
+            || details.len() != cards.len()
+            || details
+                .iter()
+                .any(|c| c["deckName"] != note.deck_name || c["note"] != id)
+        {
+            return Err("the note has cards outside this deck, left unchanged".into());
+        }
+        Ok(Some(id))
     }
 }
 
@@ -377,6 +453,7 @@ impl AnkiConnect {
     /// This is what makes re-projecting the graph safe: a regenerated card updates the
     /// existing note in place, so its review history and FSRS state survive.
     pub fn push(&self, cards: &[Card], deck: &str) -> Result<PushReport, String> {
+        validate_cards(cards, deck)?;
         self.call("createDeck", serde_json::json!({ "deck": deck }))?;
         let mut report = PushReport {
             added: vec![],
@@ -385,9 +462,10 @@ impl AnkiConnect {
         };
 
         for card in cards {
-            let guid = note_guid(&card.concept_id, card.role);
+            let legacy = note_guid(&card.concept_id, card.role);
+            let guid = scoped_guid(deck, &card.concept_id, card.role);
             let note = card.to_note(deck);
-            match self.find_by_guid(&guid) {
+            match self.find_existing(&note, &legacy) {
                 Ok(Some(id)) => {
                     let r = self.call(
                         "updateNoteFields",

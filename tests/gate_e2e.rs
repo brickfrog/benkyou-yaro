@@ -494,3 +494,99 @@ fn a_candidate_cannot_write_outside_the_workspace() {
     assert!(err.contains("escapes"), "{err}");
     assert!(err.contains("inside the workspace"), "{err}");
 }
+
+/// A controlled checker failure with *unchanged* authored bytes. This
+/// host-only fixture reads one flag in the test's own scratch parent.
+#[test]
+fn revalidation_revokes_stale_copies_and_the_bank_until_a_fresh_pass() {
+    use benkyou::{bank, store::Scratch};
+    use serde_json::Value;
+    use std::process::Command;
+    let tmp = Scratch::new(&std::env::temp_dir()).unwrap();
+    let temp = tmp.path();
+    let make = |name: &str| {
+        let path = temp.join(name);
+        for dir in ["check", "setup", "solution"] {
+            fs::create_dir_all(path.join(dir)).unwrap();
+        }
+        fs::write(
+            path.join("task.toml"),
+            r#"
+schema_version="1"
+[task]
+id="mark"
+kind="artifact"
+concept_id="unit"
+guidance_level="blank"
+[limits]
+setup_secs=5
+learner_secs=5
+check_secs=5
+[verify]
+cmd="sh check/grade.sh"
+must_pass=["correctness"]
+[[known_bad]]
+id="incomplete"
+trap="Writes part of the marker"
+files."marker"="rea"
+"#,
+        )
+        .unwrap();
+        fs::write(path.join("instruction.md"), "Write the marker.").unwrap();
+        fs::write(path.join("setup/marker"), "").unwrap();
+        fs::write(path.join("solution/solve.sh"), "echo ready > marker").unwrap();
+        fs::write(
+            path.join("check/grade.sh"),
+            r#"
+score=0
+if [ ! -e ../../pause ] && grep -qx ready work/marker; then score=1; fi
+printf '{"correctness":%s}' "$score" > out/reward.json
+"#,
+        )
+        .unwrap();
+        path
+    };
+    let dir = make("first");
+    let other = make("second");
+    let run = |verb: &str, target: &str| {
+        Command::new(env!("CARGO_BIN_EXE_benkyou"))
+            .args([verb, target, "--unsafe-host"])
+            .env("XDG_DATA_HOME", temp.join("data"))
+            .env("XDG_CACHE_HOME", temp.join("cache"))
+            .env("XDG_STATE_HOME", temp.join("state"))
+            .env("TMPDIR", temp)
+            .output()
+            .unwrap()
+    };
+    let src = dir.to_str().unwrap();
+    let out = run("gate", src);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let json: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let digest = json["banked"]["digest"].as_str().unwrap();
+    let bundle = std::path::Path::new(json["banked"]["path"].as_str().unwrap());
+    fs::copy(dir.join(".gate.json"), other.join(".gate.json")).unwrap();
+    // Simulate a positive sidecar left behind by a previous release.
+    fs::copy(dir.join(".gate.json"), bundle.join(".gate.json")).unwrap();
+    fs::write(temp.join("pause"), "").unwrap();
+    assert!(!run("gate", src).status.success());
+    for target in [src, other.to_str().unwrap(), digest] {
+        let out = run("attempt", target);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && err.contains("gate rejected"),
+            "{target}: {err}"
+        );
+    }
+    let history = bank::attestations(bundle.parent().unwrap(), digest);
+    assert_eq!(history.len(), 2);
+    assert!(history[0].holds() && !history[1].holds());
+    fs::remove_file(temp.join("pause")).unwrap();
+    assert!(run("gate", digest).status.success());
+    assert!(run("attempt", digest).status.success());
+    let history = bank::attestations(bundle.parent().unwrap(), digest);
+    assert!(history[2].holds());
+}

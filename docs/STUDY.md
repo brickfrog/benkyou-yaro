@@ -1,0 +1,306 @@
+# Studying with Benkyou
+
+## One session from start to finish
+
+Run `benkyou study`. Choose the clock to set a target, then open a starter or one
+of your own sets. The defaults are 20 minutes and 12 activities. The allowed
+ranges are 1–480 minutes and 1–100 activities.
+
+- **Mixed** prioritizes due work and introduces material whose prerequisites
+  are available. New work follows the author's order where possible. In a
+  backlog every third slot favors new work. A worked example can lead
+  straight to a question. A missed or assisted answer may come back once,
+  ideally after two other activities.
+- **Review** includes due questions and anything you starred. A brand new
+  set usually has no reviews.
+- **Extra practice** also offers previously seen material between due dates.
+  Early correct answers keep their scheduled date.
+
+The plan uses the larger of the estimated time spent and active browser time.
+It can offer one activity longer than the target. You can finish the current
+problem. An empty queue ends a session early. The timer pauses when the tab
+is hidden or you choose **Pause**. The terminal uses estimates.
+
+Type your answer before checking. A hint marks that attempt as assisted.
+**Show answer** records a miss. **Skip** moves on without a grade. For a spoken
+answer, a drawing, a proof or another open task, do the work and write a brief
+response. The app then shows the rubric. Choose **Again**, **Hard** or **Good**
+to record a miss, partial success or full success. Your judgment is labeled
+separately. The tool cannot hear pronunciation or judge free-form reasoning.
+
+Use the star to request another look. Notes stay with the question and appear in
+**Notebook**. Search by subject, prompt or note. The download icon saves
+all notes and starred prompts from that set as private plain text.
+Pause or return to **All sets** to keep your place, including an
+unsubmitted draft. **Finish** closes the session and discards the current text
+draft. Prior submissions and saved notes survive. A recap lists the activities,
+unresolved questions, next review and an optional **Plan more practice** brief.
+You decide whether to share the brief. Read it first, as it includes your goal,
+topic, prompts and a recent result.
+
+### Practice a single topic
+
+Open a set's settings or its recap and choose **Topics & progress**. You can
+see which prerequisites remain, practice a single available topic, and check
+the seven most recent sessions. Choose **View activities** to see each prompt
+and its result, then **Practice topic** to revisit a skill. Older sessions keep
+their totals. Larger sets have a topic search field.
+Finish any active session before switching to a focused one.
+
+`benkyou topics cafe` prints the same information. Use
+`benkyou next cafe --new --topic drinks` or `benkyou study cafe --topic drinks`.
+Choosing a topic defaults to extra practice. Set `--mode review` to restrict
+the topic to due and starred questions. Prerequisites apply in every mode.
+
+### Keyboard
+
+| In the study room | Action |
+|---|---|
+| Enter in a short answer | Check the answer. Input composition is respected. |
+| 1–9 outside an input | Select a multiple-choice answer. |
+| Ctrl/Cmd + Enter | Activate the main button, including **Submit** in the code editor. |
+| Ctrl/Cmd + S | Flush pending edits. |
+| Esc | Pause or close an open dialog. |
+| Tab in the editor | Insert four spaces. Shift + Tab leaves the editor. |
+
+## A terminal session
+
+The browser and terminal share a session per goal. Each `next` response shows
+the current `phase`, available `actions` and `revision`. Use `--revision TOKEN` from
+the response you saw when multiple tabs or tools may be writing. A stale request
+fails before grading or applying edits.
+
+```sh
+printf 'Capital of Kenya :: Nairobi\nCapital of Peru :: Lima\n' > places.txt
+benkyou init places --pairs places.txt
+benkyou next places --minutes 5 --size 6
+benkyou next places --draft Nai --note "Review the map" --star
+benkyou next places                          # the same prompt and draft
+benkyou next places --answer Nairobi
+benkyou next places --continue               # leave feedback
+benkyou next places --answer Lima
+benkyou next places --continue               # recap
+benkyou notes places
+benkyou overview places
+benkyou next places --new --mode review       # the starred question
+benkyou next places --unstar --finish
+```
+
+| Phase | What to do next |
+|---|---|
+| `question` | `--answer TEXT`, `--hint`, `--reveal` or `--skip`. Use `--continue` on a lesson. |
+| `question` with code | Edit files under `prompt.code.workspace`. Use `--run` if offered, then `--submit`. |
+| `rating` | Compare with `prompt.rubric` and use `--rate again`, `--rate hard` or `--rate good`. |
+| `feedback` | `--continue` or, after a failed program, `--retry` to revise it in place. |
+| `changed` | The prompt changed or a prerequisite reopened. Recover the prerequisite or copy the draft and use `--finish`. |
+| `summary` | Read the recap. Use `--new` to start again on the same day. |
+
+Supply one action per invocation. Combine edits such as `--draft TEXT`,
+`--note TEXT`, `--star` or `--unstar` with a compatible action. An empty note
+removes it. A session in progress retains its plan across days. After finishing,
+`next` shows the recap until the next UTC day or `--new`.
+
+## Authoring a course
+
+Use the browser builder for questions with optional worked examples, hints,
+explanations and sources. Select **Match capitalization** for a chemical
+symbol or **No spaces** for a sequence of Chinese characters.
+For a list of short answers, use **Paste pairs** or
+`init NAME --pairs FILE`. Use one question per line. Separate the sides with
+a tab or `::`. Blank lines are ignored. If both delimiters occur on a line, the
+first tab separates the fields.
+
+For multiple questions per topic, prerequisites or precise grading rules, use
+JSON. `benkyou schema --study --sample chemistry` prints a full working example.
+The same format is used by the [Mandarin](../assets/study/mandarin.json),
+[chemistry](../assets/study/chemistry.json) and
+[Python](../assets/study/algorithms.json) starters.
+
+Here is a small `rhythm.json` you can study with
+`benkyou init rhythm --from rhythm.json` and `benkyou study rhythm`.
+
+```json
+{
+  "goal": { "id": "rhythm", "target": "Count a bar in 4/4", "budget_hours": 1 },
+  "description": "Count beats, then clap a new rhythm.",
+  "nodes": [
+    {
+      "id": "count", "title": "Count beats", "kind": "concept",
+      "probe": "How many beats does a half note take in 4/4?",
+      "cost_minutes": 3, "relevance": 1, "provenance": "user"
+    },
+    {
+      "id": "clap", "title": "Keep a pulse", "kind": "skill", "gradable": false,
+      "probe": "Can you clap the notes over a steady pulse?",
+      "cost_minutes": 4, "relevance": 1, "provenance": "user"
+    }
+  ],
+  "edges": [
+    {
+      "from": "count", "to": "clap", "type": "requires",
+      "strength": 1, "confidence": 1, "provenance": "user",
+      "reason": "Count each note before performing the rhythm."
+    }
+  ],
+  "items": [
+    {
+      "id": "bar", "node": "count", "kind": "lesson",
+      "prompt": "Fill a bar",
+      "body": "In 4/4 a quarter note lasts one beat. A half note lasts two. Two half notes fill the four beats of one bar."
+    },
+    {
+      "id": "rest", "node": "count", "kind": "number",
+      "prompt": "How many beats are left after a half note and a quarter note in this bar?",
+      "value": 1, "hint": "How many beats have you used?",
+      "explanation": "You used 2 + 1 beats. One beat remains."
+    },
+    {
+      "id": "perform", "node": "clap", "kind": "self",
+      "prompt": "Tap a steady beat with your foot. Clap a half note followed by two quarter notes. Describe how it went.",
+      "rubric": ["You kept four even taps.", "You clapped on beats 1, 3 and 4."]
+    }
+  ]
+}
+```
+
+### Activity reference
+
+Every activity needs a unique `id`, an existing `node`, a `kind` and a
+`prompt`. Optional fields are `seconds` (1–86400), `hint`, `explanation` and
+`source`. Display text is plain text. Reserve `@probe:` and `@bank:` for the
+engine. Reuse an id for wording corrections. Give a different test a new id
+to keep its review history distinct.
+
+| Kind | Additional fields | How it works |
+|---|---|---|
+| `lesson` | `body` | Put a worked example here. Reading carries no grade. |
+| `recall` | `answers`, optional `case_sensitive` | A nonempty array of acceptable strings. Unicode NFC and whitespace are normalized. Case is ignored by default. Accents remain meaningful. |
+| `choice` | `choices` and `answer` | Two or more distinct strings. Specify the correct text. Choices shuffle for each presentation. |
+| `number` | `value`, optional `tolerance` and `unit` | Finite numbers. Tolerance is absolute and defaults to zero. Enter the number alone or append the displayed unit exactly. Scientific notation works. Units are never converted. |
+| `sequence` | `parts`, optional `separator` | Give pieces in their correct order. They appear shuffled. The terminal accepts a JSON array or joined text. The separator defaults to a space. |
+| `self` | `rubric`, optional `sample` | Observable criteria plus an optional model response. Reveal after the attempt. |
+| `code` | `exercise` | A full lowercase bank digest. The starters also use `builtin:pair` and `builtin:gap` with their original topic ids. |
+
+A topic's `kind` is `fact`, `concept`, `context`, `skill` or `tool`. Set
+`gradable` to `false` for a performance only a person can assess. Link the
+prerequisite in `from` to the dependent in `to`. Only `requires` blocks study.
+`helps` is advisory. `encompasses` propagates practice credit without proving
+the other topic. Keep each topic focused on a single outcome. If one check
+must come before another, put them on separate topics with a prerequisite link.
+Questions on the same topic are alternative practice for that outcome.
+
+### Extending and sharing
+
+`benkyou export rhythm > copy.json` exports material with a blank assessment.
+`benkyou init copy --from copy.json` starts a fresh set. The import discards
+another learner's assessment. The export contains the answer keys. It omits
+practice history, drafts, notes, workspaces and custom exercise files.
+
+To append, save this array to `more.json` and run
+`benkyou add rhythm --from more.json --preview`.
+Omit `--preview` to apply it.
+
+```json
+[
+  {
+    "id": "reverse", "node": "count", "kind": "recall",
+    "prompt": "Which note lasts two beats in 4/4?",
+    "answers": ["half note", "a half note", "minim", "a minim"]
+  }
+]
+```
+
+You can also supply `{"nodes": [...], "edges": [...], "items": [...]}`.
+New links must point to new topics. Existing ids and active prompts are
+protected. Finish an active generated probe before replacing it with authored
+questions. For additional independent questions, `add GOAL --pairs FILE` works
+without ids.
+
+## What counts as progress
+
+The scheduler recomputes availability after each activity. A pass on an
+interview probe can establish knowledge. Demonstrating a skill requires a
+performance. A direct miss reopens the topic and its dependents until you
+recover. Hints, partial scores and indirect credit alone cannot establish
+mastery. A `Good` self-rating can establish a human-assessed performance.
+A self-rating on a machine-gradable skill is a diagnostic, so a reflection
+cannot replace a required program. A separate `practice GOAL NODE SCORE`
+command lets you explicitly record work outside a session.
+
+Short answers, choices, sequences, calculations and self-rated questions
+have individual review dates. Independent success schedules the next review
+in 1, 3, then 7 days, then doubles the interval up to 90 days. A lapse or
+assisted response becomes due immediately. These are simple scheduling rules.
+`inventory.due` counts available activities. `inventory.demonstrated` counts
+ready topics. A topic can be demonstrated and still have more to practice.
+
+Use **Run** to try visible examples without recording a grade. **Submit**
+records the result of a validated checker. **Revise code** keeps your edits
+and any hint use. A revision is part of the same timed activity. Later
+sessions start with a fresh workspace. A solved program earns no extra
+mastery by repeated submission. Fully worked and faded exercises call for
+a new, less guided variant. A solved independent problem eventually calls
+for a new problem on the same skill. See `inventory.needs_variant` and
+`follow_up`. Use `order GOAL --kind exercise --node ID`, validate the new
+problem and attach the new digest.
+
+For a custom set, choose **Code challenge** in the builder. Pick an included
+problem or a local bank entry. Two programs with the same concept id share
+a topic. The editor saves automatically and the download icon saves the current
+file to your device. For a task without starter files, create the requested
+files in the displayed workspace and choose **Reload files**. Use one editor
+at a time to avoid overwriting an external edit.
+
+With no runner available, skip a code activity or return later. Other
+available activities remain usable. Check `benkyou runner` for container
+status. A custom exercise needs to be gated locally with the same backend,
+image and runner semantics as the study session.
+
+## Storage and recovery
+
+A name resolves under `$XDG_DATA_HOME/benkyou/goals`, usually
+`~/.local/share/benkyou/goals`. A path containing `/` or ending in `.json` is
+used directly. Back up the following files together.
+
+| File | Contents |
+|---|---|
+| `NAME.json` | Material, graph and interview state. |
+| `NAME.fluency.json` | Direct attempts, indirect credit and review dates. |
+| `NAME.session.json` | Current turn, draft, session results, history, stars and notes. |
+
+A hidden sibling lock serializes writers. File replacement is atomic. A
+pending grade in the session file is replayed on the next session access
+after an interruption. If another window changes the session, copy any
+unsaved text before reloading. Avoid editing the course by hand during
+an active prompt.
+
+The exercise bank lives at `$XDG_DATA_HOME/benkyou/items/DIGEST`. Study
+programs stay under `$XDG_STATE_HOME/benkyou/study/SESSION/DIGEST/work`.
+The default state root is `~/.local/state`. The older `attempt`, `grade` and
+`serve` commands use `benkyou/exercises/CONCEPT/SLUG/work` under that root.
+Keep workspaces too if you want to preserve source code. Dependency caches
+under `$XDG_CACHE_HOME/benkyou` can be rebuilt.
+
+All progress is local. Files are plain text. Keep the tokenized study URL
+private. When sharing a course, use **Export course** and inspect the output.
+Neither a notebook nor a study session is a place to store secrets.
+
+## Testing the interface
+
+The browser test uses its own temporary learner directory. It exercises
+resume, input composition, a stale tab, autosave during slow requests,
+course creation and export, notebook search and download, recaps and the
+starter sessions. The code path also tests a new banked exercise with an
+empty workspace and the fixed-queue editor.
+A browser, Node and `playwright-core` are development-only dependencies.
+
+```sh
+cargo build --locked
+tools_dir="$(mktemp -d)"
+npm install --prefix "$tools_dir" --no-save --ignore-scripts playwright-core
+NODE_PATH="$tools_dir/node_modules" CHROMIUM=/path/to/chromium \
+  BENKYOU_BROWSER_CODE=1 node tests/study_browser.cjs
+```
+
+Omit `BENKYOU_BROWSER_CODE` to skip code execution. Use `BENKYOU_BIN` for a
+different binary and `BENKYOU_SCREENSHOTS` for an existing output directory.

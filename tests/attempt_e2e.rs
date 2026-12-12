@@ -64,6 +64,7 @@ fn exercise_dir(name: &str, gated: bool, hidden: bool) -> PathBuf {
                 empty_fails: true,
                 validated_at: "test".into(),
                 digest,
+                rejection: None,
                 known_bad_caught: vec!["trap".into()],
                 runner: exercise::Runner::of(&support::behaviour()),
                 env: exercise::Env::current(),

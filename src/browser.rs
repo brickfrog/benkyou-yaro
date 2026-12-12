@@ -4,19 +4,11 @@
 //! that knows what a kata is. The split is what keeps the HTTP code testable without
 //! a workspace and this code testable without a socket.
 //!
-//! The load-bearing property is that **code executes here, not in the tab**. Run and
-//! Submit both go through [`crate::run::Runner`] — the same struct the CLI uses, in
-//! the same environment, against the same grader. A second execution environment in
-//! the page (Pyodide, a WASM SQLite) would mean the gate's twice-run guarantee held
-//! in neither: the learner would get a green in the browser and a red from `grade`,
-//! and would believe whichever came first. Monaco is a view over files on disk.
+//! Run and Submit use the CLI's [`crate::run::Backend`] and the same validated
+//! exercise. Monaco is a view over the learner's files on disk.
 //!
-//! The queue is the argument list: directories, or digests of banked exercises. What
-//! is still missing is a queue built from a *goal* — the bank knows which concept each
-//! bundle belongs to, but nothing yet decides which of several exercises for one
-//! concept a learner should get, and picking the first match would be a policy
-//! invented at the call site. Until that policy exists, the caller names what it
-//! wants, exactly as it does for `attempt` and `grade`.
+//! This fixed queue takes directories or banked digests in the caller's
+//! chosen order. [`crate::study`] selects activities from a goal.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -141,16 +133,42 @@ impl App {
                     Err(_) => Response::error(400, "exercise index must be a number"),
                 }
             }
-            ("PUT", "/api/file") => self.result(self.write_file(&req.body)),
-            ("POST", "/api/run") => self.result(self.run_cmd()),
-            ("POST", "/api/submit") => self.result(self.submit()),
-            ("POST", "/api/next") => self.result(self.next()),
-            ("POST", "/api/done") => {
-                let _ = self.finish();
-                self.shutdown.shutdown();
-                self.ok(json!({ "ok": true }))
+            ("PUT", "/api/file")
+            | ("POST", "/api/run" | "/api/submit" | "/api/next" | "/api/done") => {
+                self.result(self.action(path, &req.body))
             }
             _ => Response::error(404, "no such route"),
+        }
+    }
+
+    fn action(&self, path: &str, body: &[u8]) -> Result<Value, String> {
+        #[derive(serde::Deserialize)]
+        struct Position {
+            i: usize,
+        }
+        let pos: Position =
+            serde_json::from_slice(body).map_err(|e| format!("expected an exercise index: {e}"))?;
+        let _exec = if path == "/api/file" {
+            self.exec
+                .lock()
+                .map_err(|_| "workspace lock poisoned".to_string())?
+        } else {
+            self.busy()?
+        };
+        if pos.i != self.current()?.0 {
+            return Err("this exercise is no longer active, reload before continuing".into());
+        }
+        match path {
+            "/api/file" => self.write_file(body),
+            "/api/run" => self.run_cmd(),
+            "/api/submit" => self.submit(),
+            "/api/next" => self.next(),
+            "/api/done" => {
+                self.finish()?;
+                self.shutdown.shutdown();
+                Ok(json!({"ok":true}))
+            }
+            _ => Err("unknown action".into()),
         }
     }
 
@@ -223,6 +241,10 @@ impl App {
     /// `attempt::open` refuses a non-empty workspace and that rule stays right for
     /// the CLI, where a silent overwrite would be unrecoverable.
     fn exercise(&self, i: usize) -> Result<Value, String> {
+        let _exec = self.busy()?;
+        if i != self.current()?.0 {
+            return Err("exercise is not active, reload the page".into());
+        }
         let item = self.item(i)?;
         let work = item.work();
         if !dir_has_files(&work) {
@@ -279,21 +301,23 @@ impl App {
             content: String,
         }
         let put: Put = serde_json::from_slice(body).map_err(|e| format!("bad request: {e}"))?;
-        let _exec = self
-            .exec
-            .lock()
-            .map_err(|_| "workspace lock poisoned".to_string())?;
         let (_, item) = self.current()?;
         let target = safe_join(&item.work(), &put.path)?;
+        if put.content.len() > 256 * 1024
+            || target
+                .metadata()
+                .is_ok_and(|m| !m.is_file() || m.len() > 256 * 1024)
+        {
+            return Err("editable files must be at most 256 KiB".into());
+        }
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        std::fs::write(&target, put.content).map_err(|e| format!("{}: {e}", target.display()))?;
+        crate::store::write_workspace(&target, &put.content)?;
         Ok(json!({ "ok": true }))
     }
 
     fn run_cmd(&self) -> Result<Value, String> {
-        let _exec = self.busy()?;
         let (i, item) = self.current()?;
         let cmd = item
             .task
@@ -334,10 +358,8 @@ impl App {
 
     /// Grade the workspace through exactly the path `benkyou grade` takes.
     fn submit(&self) -> Result<Value, String> {
-        let _exec = self.busy()?;
         let (i, item) = self.current()?;
-        let att = attempt::grade(&item.dir, &item.task, &item.root, &self.backend)?;
-        let score = attempt::practice_score(&att.verdict);
+        let att = attempt::grade_copy(&item.dir, &item.task, &item.root, &self.backend)?;
 
         let reward: Option<Reward> = att
             .reward
@@ -351,21 +373,10 @@ impl App {
                 _ => BTreeMap::new(),
             });
 
-        let mut practice = Value::Null;
-        if let (Some(goal), Some(score)) = (&self.goal, score) {
-            let c = attempt::credit(
-                goal,
-                &item.task.task.concept_id,
-                score,
-                crate::store::today(),
-            )?;
-            practice = json!({
-                "node": c.node,
-                "score": c.score,
-                "mastery": c.mastery,
-                "also_credited": c.also_credited,
-            });
-        }
+        let practice = match &self.goal {
+            Some(goal) => att.credit(goal, &item.task)?,
+            None => None,
+        };
 
         let ms = self.elapsed(i);
         self.log(
@@ -383,7 +394,7 @@ impl App {
             "detail": reward.as_ref().and_then(|r| r.detail.clone()),
             "advisory": item.task.verify.advisory,
             "must_pass": item.task.verify.must_pass,
-            "recorded": !practice.is_null(),
+            "recorded": practice.as_ref().is_some_and(|p| p.counted),
             "practice": practice,
             "check_stderr": (!att.check_stderr.trim().is_empty())
                 .then(|| att.check_stderr.trim().to_string()),
@@ -439,7 +450,7 @@ impl App {
     }
 }
 
-fn verdict_tag(v: &Verdict) -> &'static str {
+pub(crate) fn verdict_tag(v: &Verdict) -> &'static str {
     match v {
         Verdict::Pass => "Pass",
         Verdict::Fail(_) => "Fail",
@@ -460,7 +471,7 @@ fn dir_has_files(dir: &Path) -> bool {
 /// dataset copied in by `setup/` is context the learner reads elsewhere, not
 /// something to load into an editor tab, and a binary would arrive as mojibake and
 /// be saved back corrupted.
-fn collect_files(root: &Path, dir: &Path, out: &mut Vec<Value>) -> Result<(), String> {
+pub(crate) fn collect_files(root: &Path, dir: &Path, out: &mut Vec<Value>) -> Result<(), String> {
     const MAX: u64 = 256 * 1024;
     let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut paths: Vec<PathBuf> = entries
@@ -485,14 +496,14 @@ fn collect_files(root: &Path, dir: &Path, out: &mut Vec<Value>) -> Result<(), St
             .strip_prefix(root)
             .map(|r| r.to_string_lossy().into_owned())
             .unwrap_or_default();
-        match (big, std::fs::read_to_string(&p)) {
-            (false, Ok(content)) => out.push(json!({ "path": rel, "content": content })),
-            // Too large to edit, but the learner should know it is there: a sample
-            // dataset copied in by `setup/` is part of the task.
-            (true, _) => out.push(json!({ "path": rel, "content": Value::Null })),
-            // Not text at all. Listing it would open an editor tab that saves back
-            // corrupted, and the learner did not put it there anyway.
-            (false, Err(_)) => {}
+        if p.is_file() {
+            if big {
+                out.push(json!({ "path": rel, "content": Value::Null }));
+            } else if let Ok(content) = std::fs::read_to_string(&p) {
+                if !content.contains('\0') {
+                    out.push(json!({ "path": rel, "content": content }));
+                }
+            }
         }
     }
     Ok(())
@@ -604,6 +615,7 @@ mod tests {
             empty_fails,
             validated_at: "x".into(),
             digest: digest.into(),
+            rejection: None,
             known_bad_caught: vec!["trap".into()],
             runner: exercise::Runner::of(&crate::run::Backend::UnsafeHost),
             env: exercise::Env::current(),
@@ -669,6 +681,7 @@ mod tests {
                 empty_fails: true,
                 validated_at: "x".into(),
                 digest,
+                rejection: None,
                 known_bad_caught: vec!["trap".into()],
                 runner: exercise::Runner::of(&backend),
                 env: exercise::Env::current(),

@@ -1,12 +1,31 @@
 # benkyou-yaro
 
-A tool for ramping into a new domain fast. You give it a target and what you already
-know. It builds a disposable prerequisite graph, interviews you until it knows which
-parts you can skip, and then produces two kinds of practice from what's left: cards for
-the facts, graded exercises for the skills.
+Benkyou runs a study session from local material. A learner can start directly,
+import a course, or work with a tutoring agent. This document collects the
+original design rationale and proposals. The [study guide](docs/STUDY.md)
+and [CLI reference](README.md) describe the shipped behavior.
 
-It is invoked by a coding agent you are already talking to. It holds the state; the
-agent does the generating.
+## The current session model
+
+One goal owns one resumable session. A browser and a terminal share the same
+commands, stored revision and projection of the current prompt. A view carries
+the visible activity and legal next actions. Hints, rubric, answers and feedback
+are released in stages. This is a courtesy for independent practice. The
+learner owns the course file and can read it in full.
+
+The planner reconsiders eligibility after every activity. A worked example
+can lead into a check. Due reviews interleave with authored material, with a
+bounded return to missed work. Focused practice can select one available topic.
+The clock and activity limit bound the session without interrupting an answer.
+The summary records checked work, self-ratings, help, misses and revisions
+separately. A tutor can use the next-practice brief to create another example.
+
+The interview and direct practice keep their own histories. The shared
+readiness calculation accepts assessed knowledge and requires performance
+evidence for skills. A direct lapse can reopen a prerequisite. Passing with
+guidance or accumulating partial scores cannot prove a skill. Identical
+exercise submissions do not buy a longer interval. Retrieval questions keep
+individual due dates. Solved programs call for new variants.
 
 ---
 
@@ -100,10 +119,8 @@ building its domain out of *problem types* rather than concepts; we copy that.
 - `helps` — soft. Affects ordering and priority, never blocks.
 - `encompasses` — mastery of the target grants practice credit for the source.
 
-`encompasses` is the bridge between the two halves. It lets the scheduler serve the
-smallest set of tasks covering everything due, so **one exercise can retire six cards**.
-Without it the procedural track is a parallel chore competing with the card queue; with
-it, the exercise is how you discharge the queue.
+`encompasses` carries indirect local practice credit. It cannot establish
+direct proof and has no effect on Anki scheduling. Anki owns card reviews.
 
 ### File
 
@@ -464,14 +481,12 @@ bytes or less; and there is no way to express "don't show B until A is mature". 
 gather, sort and display-order controls, but none of them is a prerequisite gate.
 Ordering lives in our graph; Anki receives the result.
 
-**Note GUIDs derive from `concept_id + card_role`, not from content.** Content-hashed
-GUIDs mean that editing one concept returns every affected note as a *new* note and
-throws away its review history. A tool that re-projects a persistent graph hits this on
-the second run.
+**Note GUIDs derive from the deck, concept id and card role.** Editing
+the wording of a card keeps its history. An old identifier can migrate
+in place only after an exact match and verification of the card decks.
 
-Card content is code-heavy, so field values are sanitized with an allowlist
-(`pre`, `code`, `span[class]`) rather than escaped wholesale — escaping every field
-renders code blocks as literal markup and silently defeats the styling.
+The field sanitizer allows a small set of tags including `pre` and `code`.
+Attributes and unsupported markup are escaped.
 
 ---
 
@@ -553,18 +568,17 @@ rather than emergent — and the numbers are meant to be replaceable.
 
 ## 6. Shape of the tool
 
-A single Rust binary over plain JSON files, plus a skill that teaches an agent to drive
-it. It **holds no API key and calls no model**. Exactly one command reaches a network - `benkyou warm`, which installs declared packages from an index so that gating and
-grading never have to - and the only loopback traffic is
-to AnkiConnect.
+A single Rust binary over plain JSON files, plus an optional tutor skill.
+The binary holds no API key and calls no model. The study room embeds its
+entire interface and listens on loopback. Explicit network operations include
+`warm`, `runner --pull` and AnkiConnect pushes. The older `serve` page can
+also fetch Monaco from a CDN.
 
-State is two files per goal: `<goal>.json` holds the graph with the learner state
-embedded, and `<goal>.fluency.json` holds practice history. They are separate because
-the graph is regenerated freely and practice history has to survive that. Both are
-written atomically — a crash mid-write must not leave a goal file that no longer parses,
-because the state in it is not reconstructible. No database, no daemon, no sync: the
-whole store is deletable without ceremony, which is the discipline that replaces
-statelessness for a tool that must accumulate.
+Each goal has a graph and material file, a sibling `.fluency.json` for
+direct attempts and indirect credit, and a `.session.json` for the active
+turn, summaries and notebook. Writers share a per-goal lock. Atomic file
+replacement and a pending review on the session record let the next session
+access recover an interrupted grade without counting it twice.
 
 Those files have a home and the binary knows it, because a study tool that demands a path
 on every invocation gets a `~/benkyou` invented for it by whoever runs it first. Goals and
@@ -964,13 +978,14 @@ Graph → prune → both kinds of practice, for a single goal, with one gradeabl
 Item 4 is the one that proves the thesis. Item 5 is the one that makes it a tool rather
 than a function.
 
-### Explicitly not in v1
+### Deferred in the original proposal
 
 Graph editor. Graph visualizer — mermaid in the agent's output is sufficient; leading
 with the picture is how Learney ended up with a drawing and no engine. Shared or
 community content. Knowledge tracing — BKT and DKT need thousands of interactions per
-skill and n=1 is noise. FSRS over exercises. Lab or VM infrastructure. A web UI. Multiple
-languages. A task registry. Any scoring that sorts.
+skill and n=1 is noise. FSRS over exercises. Lab or VM infrastructure. Multiple
+interface languages. Any scoring that sorts. The local web interface and
+exercise bank have since shipped.
 
 The failure mode to watch for is spending the whole budget perfecting graph generation.
 It is fun, infinitely tunable, and the graph is scaffolding.

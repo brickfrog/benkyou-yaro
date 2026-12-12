@@ -1,0 +1,237 @@
+{
+  "goal": {
+    "id": "mandarin",
+    "target": "Ordering in Mandarin",
+    "budget_hours": 1
+  },
+  "description": "Ask for a drink, change the quantity and respond when the server asks a follow-up.",
+  "nodes": [
+    {
+      "id": "drinks",
+      "title": "Tea and coffee",
+      "kind": "fact",
+      "probe": "What do 茶 and 咖啡 mean?",
+      "goals": [
+        "Recognize both drinks from their characters."
+      ],
+      "cost_minutes": 4,
+      "relevance": 1,
+      "provenance": "user",
+      "gradable": false
+    },
+    {
+      "id": "cups",
+      "title": "Counting cups",
+      "kind": "concept",
+      "probe": "How would you ask for two cups of tea?",
+      "goals": [
+        "Use 两 before 杯 to count two cups."
+      ],
+      "cost_minutes": 4,
+      "relevance": 1,
+      "provenance": "user",
+      "gradable": false
+    },
+    {
+      "id": "request",
+      "title": "Making a request",
+      "kind": "skill",
+      "probe": "Order a drink in Mandarin and say thank you.",
+      "goals": [
+        "Choose a quantity, a measure word and a drink.",
+        "Make your request clear without looking at a script."
+      ],
+      "cost_minutes": 10,
+      "relevance": 1,
+      "provenance": "user",
+      "gradable": false
+    },
+    {
+      "id": "conversation",
+      "title": "A short exchange",
+      "kind": "skill",
+      "probe": "Respond to the server asking whether you want tea or coffee.",
+      "goals": [
+        "Choose a drink and a quantity.",
+        "Close the exchange politely."
+      ],
+      "cost_minutes": 10,
+      "relevance": 1,
+      "provenance": "user",
+      "gradable": false
+    }
+  ],
+  "edges": [
+    {
+      "from": "drinks",
+      "to": "cups",
+      "type": "requires",
+      "strength": 1,
+      "reason": "Name the drink that comes after the quantity.",
+      "provenance": "user",
+      "confidence": 1
+    },
+    {
+      "from": "cups",
+      "to": "request",
+      "type": "requires",
+      "strength": 1,
+      "reason": "Use a measured quantity inside the request.",
+      "provenance": "user",
+      "confidence": 1
+    },
+    {
+      "from": "request",
+      "to": "conversation",
+      "type": "requires",
+      "strength": 1,
+      "reason": "Reuse the request when answering a real question.",
+      "provenance": "user",
+      "confidence": 1
+    }
+  ],
+  "items": [
+    {
+      "id": "at-counter",
+      "node": "drinks",
+      "kind": "lesson",
+      "prompt": "At the counter",
+      "body": "茶  chá   ·   tea\n咖啡  kāfēi   ·   coffee\n\nA server points to the menu and asks 茶还是咖啡？ (Chá háishi kāfēi?) — “Tea or coffee?”\n\nSay both drink names aloud. Then cover the pinyin and pick one using just the characters.",
+      "seconds": 45
+    },
+    {
+      "id": "tea-en",
+      "node": "drinks",
+      "kind": "recall",
+      "prompt": "You see 茶 on a menu. What is the drink in English?",
+      "answers": [
+        "tea"
+      ],
+      "hint": "Read it aloud as chá.",
+      "explanation": "茶 (chá) means tea. The rising mark in chá is the second tone."
+    },
+    {
+      "id": "coffee-choice",
+      "node": "drinks",
+      "kind": "choice",
+      "prompt": "Which item on this menu is coffee?",
+      "choices": [
+        "水",
+        "咖啡",
+        "茶",
+        "牛奶"
+      ],
+      "answer": "咖啡",
+      "hint": "Listen for kāfēi as you read.",
+      "explanation": "咖啡 (kāfēi) is coffee. 水 is water, 茶 is tea, and 牛奶 is milk."
+    },
+    {
+      "id": "measure",
+      "node": "cups",
+      "kind": "lesson",
+      "prompt": "Count the cups, then name the drink",
+      "body": "一杯茶  yì bēi chá   ·   one cup of tea\n两杯茶  liǎng bēi chá   ·   two cups of tea\n三杯咖啡  sān bēi kāfēi   ·   three cups of coffee\n\nThe pattern is number + 杯 + drink. In this pattern use 两 (liǎng) for two. 杯 (bēi) is a cup.",
+      "seconds": 50
+    },
+    {
+      "id": "two",
+      "node": "cups",
+      "kind": "choice",
+      "prompt": "Which phrase would you use for two cups of coffee?",
+      "choices": [
+        "一杯咖啡",
+        "两杯茶",
+        "两杯咖啡",
+        "三杯咖啡"
+      ],
+      "answer": "两杯咖啡",
+      "hint": "Start with liǎng, then bēi.",
+      "explanation": "两 is two, 杯 counts cups, and 咖啡 is coffee."
+    },
+    {
+      "id": "classifier",
+      "node": "cups",
+      "kind": "recall",
+      "prompt": "Complete 一＿茶 with the character for “cup” or its pinyin with a tone mark.",
+      "answers": [
+        "杯",
+        "bēi",
+        "bei1"
+      ],
+      "hint": "The sound is bei with a high, level tone.",
+      "explanation": "一杯茶 (yì bēi chá) is one cup of tea."
+    },
+    {
+      "id": "request-example",
+      "node": "request",
+      "kind": "lesson",
+      "prompt": "Turn the order into a sentence",
+      "body": "我想要一杯茶，谢谢。\nWǒ xiǎng yào yì bēi chá, xièxie.\nI’d like a cup of tea, thank you.\n\nKeep 我想要 at the start. Replace 一杯茶 with another quantity and drink. You can finish with 谢谢.",
+      "seconds": 50
+    },
+    {
+      "id": "assemble",
+      "node": "request",
+      "kind": "sequence",
+      "prompt": "Build “I’d like two cups of tea, thank you.”",
+      "parts": [
+        "我",
+        "想要",
+        "两",
+        "杯",
+        "茶",
+        "，谢谢。"
+      ],
+      "separator": "",
+      "hint": "Start with the person speaking. Keep the number and measure word together.",
+      "explanation": "我想要两杯茶，谢谢。 Wǒ xiǎng yào liǎng bēi chá, xièxie.",
+      "seconds": 45
+    },
+    {
+      "id": "say-order",
+      "node": "request",
+      "kind": "self",
+      "prompt": "Without reading an example, say “I’d like one cup of coffee, thank you.” Type what you said, or write a short note about how it went.",
+      "rubric": [
+        "Did you ask for coffee (咖啡) rather than tea?",
+        "Did you put 一杯 before the drink?",
+        "Did you make a complete request and say thank you?"
+      ],
+      "sample": "我想要一杯咖啡，谢谢。\nWǒ xiǎng yào yì bēi kāfēi, xièxie.",
+      "hint": "The first three words can be 我 想 要.",
+      "explanation": "Compare your own words to the meaning. This is a self-check. The app does not listen to or score pronunciation.",
+      "seconds": 90
+    },
+    {
+      "id": "response",
+      "node": "conversation",
+      "kind": "self",
+      "prompt": "The server asks “茶还是咖啡？” Answer aloud. Ask for three cups of tea for your group, then thank the server. Jot down your reply before comparing.",
+      "rubric": [
+        "You selected tea.",
+        "You used 三杯 for three cups.",
+        "You made a polite request without the example."
+      ],
+      "sample": "三杯茶，谢谢。\nSān bēi chá, xièxie.",
+      "explanation": "A short reply works because the server already asked what you wanted. A full sentence with 我想要 also works.",
+      "seconds": 90
+    },
+    {
+      "id": "recover",
+      "node": "conversation",
+      "kind": "sequence",
+      "prompt": "Your friend joins you. Build a request for three cups of coffee.",
+      "parts": [
+        "我",
+        "想要",
+        "三",
+        "杯",
+        "咖啡",
+        "。"
+      ],
+      "separator": "",
+      "explanation": "我想要三杯咖啡。 Wǒ xiǎng yào sān bēi kāfēi.",
+      "seconds": 45
+    }
+  ]
+}

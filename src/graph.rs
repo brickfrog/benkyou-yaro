@@ -1,7 +1,7 @@
 //! The prerequisite graph and its invariants.
 //!
-//! The graph is disposable: generated per goal, regenerated in seconds, thrown away.
-//! [`State`] is the only durable artifact. See DESIGN.md §1.
+//! A graph can be regenerated. Keep stable topic ids, the learner's
+//! [`State`], authored questions and the associated practice files.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -125,7 +125,7 @@ pub struct Evidence {
     pub source: String,
 }
 
-/// The only durable artifact. `known` is maintained downward-closed under `requires`.
+/// Interview evidence. `known` is maintained downward-closed under `requires`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct State {
     #[serde(default)]
@@ -175,6 +175,12 @@ pub struct ValidationReport {
     pub dropped_over_cap: Vec<Node>,
     /// Edges dropped because an endpoint no longer exists.
     pub dangling_edges: Vec<Edge>,
+    /// Assessment ids removed from the active graph. Historical evidence stays intact.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub inactive: BTreeSet<NodeId>,
+    /// Known nodes that now have a missing proof or a contradictory assessment.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub reopened: BTreeSet<NodeId>,
 }
 
 impl ValidationReport {
@@ -184,6 +190,8 @@ impl ValidationReport {
             && self.dropped_irrelevant.is_empty()
             && self.dropped_over_cap.is_empty()
             && self.dangling_edges.is_empty()
+            && self.inactive.is_empty()
+            && self.reopened.is_empty()
     }
 }
 
@@ -194,6 +202,21 @@ pub const RELEVANCE_FLOOR: f32 = 0.3;
 pub const NODE_CAP: usize = 150;
 
 impl Graph {
+    /// Count only current nodes, even before a hand-edited file is validated.
+    pub fn counts(&self) -> (usize, usize, usize) {
+        let mut counts = (0, 0, 0);
+        for node in &self.nodes {
+            if self.state.unknown.contains(&node.id) {
+                counts.1 += 1;
+            } else if self.state.known.contains(&node.id) {
+                counts.0 += 1;
+            } else {
+                counts.2 += 1;
+            }
+        }
+        counts
+    }
+
     /// Repair a generated graph in place, reporting every change.
     ///
     /// Order matters and is part of the contract:
@@ -321,6 +344,37 @@ impl Graph {
         }
         self.edges = intact;
 
+        // Regenerating a graph can change what a pass implies. Keep the
+        // original evidence, but never invent a pass on a new prerequisite.
+        report.inactive = self
+            .state
+            .known
+            .iter()
+            .chain(&self.state.unknown)
+            .chain(self.state.belief.keys())
+            .filter(|id| !present.contains(*id))
+            .cloned()
+            .collect();
+        self.state.known.retain(|id| present.contains(id));
+        self.state.unknown.retain(|id| present.contains(id));
+        self.state.belief.retain(|id, _| present.contains(id));
+        if report.cycles.is_empty() {
+            for id in &self.state.known {
+                if self.state.unknown.contains(id)
+                    || self
+                        .requires_ancestors(id)
+                        .iter()
+                        .any(|a| !self.state.known.contains(a) || self.state.unknown.contains(a))
+                {
+                    report.reopened.insert(id.clone());
+                }
+            }
+            for id in &report.reopened {
+                self.state.known.remove(id);
+                self.state.belief.remove(id);
+            }
+        }
+
         report
     }
 
@@ -329,7 +383,7 @@ impl Graph {
     ///
     /// Deterministic: the cycle is the shortest one through the lowest node id that
     /// lies on any cycle.
-    fn find_requires_cycle(&self) -> Option<BTreeSet<(NodeId, NodeId)>> {
+    pub(crate) fn find_requires_cycle(&self) -> Option<BTreeSet<(NodeId, NodeId)>> {
         let present: BTreeSet<&str> = self.nodes.iter().map(|n| n.id.as_str()).collect();
         let mut succ: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
         for e in &self.edges {
@@ -344,7 +398,30 @@ impl Graph {
                 .insert(e.to.as_str());
         }
 
-        for start in present.iter().copied() {
+        if succ.is_empty() {
+            return None;
+        }
+        // Remove the acyclic prefix once. On a valid course this completes
+        // the check without a breadth-first search starting at every node.
+        let mut incoming: BTreeMap<&str, usize> = BTreeMap::new();
+        for &child in succ.values().flatten() {
+            *incoming.entry(child).or_default() += 1;
+        }
+        let mut roots: Vec<_> = succ
+            .keys()
+            .copied()
+            .filter(|id| !incoming.contains_key(id))
+            .collect();
+        while let Some(root) = roots.pop() {
+            for &child in succ.get(root).into_iter().flatten() {
+                let count = incoming.get_mut(child).expect("counted incoming edge");
+                *count -= 1;
+                if *count == 0 {
+                    roots.push(child);
+                }
+            }
+        }
+        for (&start, _) in incoming.iter().filter(|(_, degree)| **degree > 0) {
             let mut parent: BTreeMap<&str, &str> = BTreeMap::new();
             let mut visited: BTreeSet<&str> = BTreeSet::new();
             visited.insert(start);

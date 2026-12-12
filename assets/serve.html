@@ -728,7 +728,7 @@ function loadMonaco() {
 
 /* ---------- saving ---------------------------------------------------------- */
 
-var saveTimer = null;
+var saveTimer = null, savingFiles = null;
 
 function setSave(cls, text) {
   $("save").className = "save " + cls;
@@ -751,21 +751,26 @@ onEdit = function (n, value) {
 // disk is the single most confusing failure this tool could produce.
 async function flush() {
   clearTimeout(saveTimer);
-  var pending = S.files.filter(function (f) { return f.dirty; });
-  if (!pending.length) return true;
+  if (savingFiles) return savingFiles;
+  if (!dirtyCount()) return true;
   setSave("dirty", "saving");
-  try {
-    for (var k = 0; k < pending.length; k++) {
-      await api("PUT", "/api/file", { path: pending[k].path, content: pending[k].content });
-      pending[k].dirty = false;
+  savingFiles = (async function () {
+    try {
+      while (dirtyCount()) {
+        var f = S.files.find(function (file) { return file.dirty; });
+        var sent = f.content;
+        await api("PUT", "/api/file", { i: S.i, path: f.path, content: sent });
+        if (f.content === sent) f.dirty = false;
+      }
+      setSave("saved", "saved");
+      return true;
+    } catch (e) {
+      setSave("error", "save failed");
+      showError(e.message);
+      return false;
     }
-    setSave("saved", "saved");
-    return true;
-  } catch (e) {
-    setSave("error", "save failed");
-    showError(e.message);
-    return false;
-  }
+  })();
+  try { return await savingFiles; } finally { savingFiles = null; }
 }
 
 /* ---------- rendering ------------------------------------------------------- */
@@ -924,6 +929,7 @@ var tick = null;
 
 function busy(on, label) {
   S.busy = on;
+  $("host").inert = on;
   renderControls();
   clearInterval(tick);
   if (!on) { $("timer").textContent = ""; return; }
@@ -940,11 +946,11 @@ function busy(on, label) {
 
 async function doRun() {
   if (S.busy || S.done || !S.ex || !S.ex.run_cmd) return;
-  if (!await flush()) return;
   clearError();
   busy(true, "running");
   try {
-    renderRun(await api("POST", "/api/run", {}));
+    if (!await flush()) { busy(false); return; }
+    renderRun(await api("POST", "/api/run", { i: S.i }));
   } catch (e) {
     showError(e.message);
   } finally {
@@ -954,11 +960,11 @@ async function doRun() {
 
 async function doSubmit() {
   if (S.busy || S.done || !S.ex) return;
-  if (!await flush()) return;
   clearError();
   busy(true, "grading");
   try {
-    var v = await api("POST", "/api/submit", {});
+    if (!await flush()) { busy(false); return; }
+    var v = await api("POST", "/api/submit", { i: S.i });
     renderVerdict(v);
     S.marks[S.i] = v.verdict === "Pass" ? "passed" : v.verdict === "CheckBroken" ? "broken" : "failed";
     S.submitted = true;
@@ -975,7 +981,8 @@ async function doNext() {
   clearError();
   busy(true, "advancing");
   try {
-    var r = await api("POST", "/api/next", {});
+    if (!await flush()) { busy(false); return; }
+    var r = await api("POST", "/api/next", { i: S.i });
     // Stay busy through the load: enabling Submit against a half-swapped exercise
     // would grade the previous item's files.
     if (r.done) { S.submitted = true; S.i = S.items.length - 1; renderControls(); return; }
@@ -992,7 +999,8 @@ async function doFinish() {
   clearError();
   busy(true, "closing");
   try {
-    await api("POST", "/api/done", {});
+    if (!await flush()) { busy(false); return; }
+    await api("POST", "/api/done", { i: S.i });
     S.done = true;
     clearInterval(tick);
     document.body.textContent = "";
@@ -1013,10 +1021,14 @@ async function loadExercise(i) {
   S.i = typeof ex.i === "number" ? ex.i : i;
   S.ex = ex;
   S.submitted = false;
-  S.files = (ex.files || []).map(function (f) {
+  S.files = (ex.files || []).filter(function (f) { return f.content != null; }).map(function (f) {
     return { path: f.path, content: f.content == null ? "" : f.content, dirty: false };
   });
-  if (!S.files.length) S.files = [{ path: "solution.txt", content: "", dirty: false }];
+  if (!S.files.length) {
+    var fallback = "solution.txt";
+    while ((ex.files || []).some(function (f) { return f.path === fallback; })) fallback = "_" + fallback;
+    S.files = [{ path: fallback, content: "", dirty: false }];
+  }
   S.active = 0;
 
   var item = S.items[S.i] || {};

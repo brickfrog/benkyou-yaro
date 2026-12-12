@@ -180,6 +180,8 @@ fn a_healthy_store_reports_practice_and_never_lists_the_fluency_sibling() {
     // Past the ceiling, and last practised at the epoch, so a check is overdue. Two
     // separate facts: reaching the ceiling is not retirement.
     assert_eq!(goals[0]["at_ceiling"], 1);
+    assert_eq!(goals[0]["inactive_records"], 1);
+    assert_eq!(goals[0]["demonstrated"], 0);
     assert_eq!(goals[0]["due"], 1);
     assert!(goals[0]["retired"].is_null(), "retirement no longer exists");
     assert!(

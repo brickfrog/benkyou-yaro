@@ -1,13 +1,13 @@
-//! The CLI an agent drives.
+//! The CLI shared by learners, the local study room and tutoring agents.
 //!
 //! This binary holds no API key and calls no model. It emits structured *generation
 //! orders*; the agent already in a conversation fills them with the model the user is
 //! already paying for and writes the result back. See DESIGN.md §6.
 //!
-//! One command reaches a network: `warm` installs an exercise's declared packages from
-//! a package index. It is separate precisely so that it is the exception - nothing on
-//! the gating or grading path can reach anything, and a verdict never depends on what
-//! an index served that afternoon.
+//! The study room is self-contained. Downloads for exercise dependencies
+//! and images and writes to AnkiConnect require separate explicit commands.
+
+mod study_cli;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -20,14 +20,43 @@ use benkyou::graph::{
     Edge, EdgeType, Goal, Graph, Kind, Node, Provenance, State, Verdict, NODE_CAP, RELEVANCE_FLOOR,
 };
 use benkyou::order::{self, OrderKind};
+use benkyou::progress;
 use benkyou::run::{Backend, Want};
 use benkyou::sched::{self, SchedConfig};
 use benkyou::store;
 
 const USAGE: &str = "\
-benkyou — learn a new domain quickly
+benkyou — focused study sessions for any subject
 
 USAGE
+  benkyou study [goal] [--minutes N] [--size N] [--mode mix|review|extra] [--port N] [--no-open]
+      Open the local study room. Pick a starter, paste your own questions, or
+      resume an existing set. Only executable exercises need a runner.
+
+  benkyou init <name> (--sample mandarin|chemistry|algorithms | --pairs FILE | --from COURSE.json) [--title TEXT]
+      Start a new set. For pairs put prompt :: answer or tab-separated text on
+      each line. Use samples to list starters or schema --study for an example.
+
+  benkyou add <goal> (--from ITEMS.json | --pairs FILE) [--preview]
+      Append questions without replacing existing material, notes or progress.
+  benkyou export <goal>
+      Print a reusable JSON course with a blank assessment.
+
+  benkyou next <goal> [--new] [--minutes N] [--size N] [--mode mix|review|extra]
+      Start or resume in JSON. Each response lists available actions. Use one of
+      --answer TEXT, --hint, --reveal, --rate again|hard|good, --continue, --skip,
+      --run, --submit, --retry or --finish. Save --draft TEXT, --note TEXT, --star
+      or --unstar. Supply --revision TOKEN to reject edits to a stale prompt.
+      Both study and next support --container and --image REF for code.
+
+  benkyou overview <goal> | benkyou topics <goal> | benkyou notes <goal>
+      Inspect your schedule, recent sessions and notebook without starting work.
+      Both study and next accept --topic ID to focus on one available topic.
+      This includes familiar material unless --mode explicitly says otherwise.
+
+  benkyou samples | benkyou schema --study [--sample mandarin|chemistry|algorithms]
+      List the three starters or print a complete, editable course.
+
   benkyou --version
       The binary's version. The skill that drives it ships separately, so this is
       how you check they are the same generation.
@@ -43,7 +72,7 @@ USAGE
       reverse-engineered from parse errors. Redirect it into the goals directory
       `goals` names and replace the content.
 
-  benkyou validate <goal>
+  benkyou validate <goal> [--preview]
       Repair a generated graph in place and report every change. A graph that
       needed heavy repair is a graph to regenerate.
 
@@ -78,7 +107,8 @@ USAGE
       Study order for everything still needed to reach <target>.
 
   benkyou session <goal> [--size N]
-      Compose one practice session of N entries, weakest concept first and no two
+      Print a concept plan. For a live session use study or next. The plan has
+      N entries, weakest concept first and no two
       neighbours alike. With only one concept practisable there is nothing to
       interleave, so the session is that concept repeated.
 
@@ -86,7 +116,7 @@ USAGE
       Record a graded attempt and propagate credit along encompasses edges, so one
       exercise can discharge the concepts it exercises.
 
-  benkyou order <goal> --kind <cards|exercise|probe> [--node ID] [--count N]
+  benkyou order <goal> --kind <study|cards|exercise|probe> [--node ID] [--count N]
       Emit a generation order: what to write, for which node, with which
       prerequisites assumable and which dependents left unspoiled. This is the half
       the binary cannot do itself — it holds the state and names the work; the agent
@@ -98,7 +128,7 @@ USAGE
 
   benkyou cards <cards.json> [--deck NAME] [--push] [--anki-addr HOST:PORT]
       Build Anki notes from generated cards. Prints them and stops; pass --push
-      to write them. Note identity comes from concept + role, never from the card
+      to write them. Note identity comes from deck + concept + role, never from the card
       text, so a regenerated card updates in place and keeps its review history.
       --push talks to AnkiConnect at 127.0.0.1:8765, where the add-on listens on
       the machine running Anki. --anki-addr, or $BENKYOU_ANKI_ADDR, names a
@@ -172,10 +202,11 @@ USAGE
 FILES
   A <goal> is a bare name — `ramp` — resolving to a stored goal under
   $XDG_DATA_HOME/benkyou/goals (default ~/.local/share/benkyou/goals), beside the
-  fluency file it must not be separated from. An argument holding a `/` or ending in
+  .fluency.json and .session.json files. An argument holding a `/` or ending in
   `.json` is used as a path exactly as typed, so a goal checked into a repo works.
 
-  Workspaces go under $XDG_STATE_HOME/benkyou/exercises/<concept>/<exercise>/work
+  Study workspaces go under $XDG_STATE_HOME/benkyou/study/<session>/<digest>/work.
+  CLI workspaces go under $XDG_STATE_HOME/benkyou/exercises/<concept>/<exercise>/work
   (default ~/.local/state/benkyou) — state, not data: scratch for one sitting, rebuildable
   from the exercise, and graded out into fluency. `attempt` and `grade` derive the same
   path from the task, so they cannot be pointed at different directories by accident.
@@ -204,11 +235,11 @@ EXECUTION
   own. Warm dependencies against the same backend you will gate with; the cache is
   keyed by the runtime and a set built for one is not a set for the other.
 
-  Everything outside those four commands - the graph, the assessment, the schedule,
-  the orders, the cards - is plain file work and runs anywhere, with or without
-  either backend.
+  Study and next use the same isolated backends for code activities. All other
+  study activities, assessments and scheduling work without a runner.
 
-  --unsafe-host turns isolation off for one invocation. Generated scripts then run
+  --unsafe-host is unavailable in study and next. Elsewhere it turns isolation
+  off for one invocation. Generated scripts then run
   as you, over your whole filesystem. A gate verdict records which backend earned it
   and every other backend refuses it, so this is a choice you keep making rather than
   one you make once.
@@ -299,6 +330,7 @@ const VALUELESS: &[&str] = &[
     "--container",
     "--pull",
     "--force",
+    "--preview",
 ];
 
 fn positional(args: &[String]) -> Vec<&String> {
@@ -343,18 +375,31 @@ fn open_browser(url: &str) {
 }
 
 fn run(args: &[String]) -> Result<String, String> {
+    // In a study session the literal answer may itself be a CLI switch.
+    let global = |short: &str, long: &str| {
+        let study = args.first().is_some_and(|s| s == "next");
+        let mut args = args.iter();
+        while let Some(arg) = args.next() {
+            if study && matches!(arg.as_str(), "--answer" | "--draft" | "--note") {
+                args.next();
+            } else if arg == short || arg == long {
+                return true;
+            }
+        }
+        false
+    };
     // `--help` is answered from anywhere in the argument list, ahead of every other
     // reading of it. Asking a subcommand for help is the first thing anyone does, and
     // `positional` would otherwise hand `--help` to the parser as the <goal> — or eat
     // the argument after it — and answer with a missing-argument error.
-    if args.iter().any(|a| a == "-h" || a == "--help") {
+    if global("-h", "--help") {
         return Ok(USAGE.to_string());
     }
     // Version travels the same way, and for the same reason it is worth having at all:
     // the skill that drives this binary installs from a different URL than the binary
     // does, so the two can drift. `--version` is how an agent checks the tool in front
     // of it is the one its instructions describe.
-    if args.iter().any(|a| a == "-V" || a == "--version") {
+    if global("-V", "--version") {
         return Ok(format!("benkyou {}", env!("CARGO_PKG_VERSION")));
     }
     let Some(cmd) = args.first().map(String::as_str) else {
@@ -366,6 +411,12 @@ fn run(args: &[String]) -> Result<String, String> {
         return Ok(USAGE.to_string());
     }
 
+    if matches!(
+        cmd,
+        "add" | "export" | "init" | "samples" | "next" | "overview" | "notes" | "study" | "topics"
+    ) {
+        return study_cli::run(cmd, &args[1..]);
+    }
     let pos = positional(&args[1..]);
     let need = |i: usize, what: &str| -> Result<PathBuf, String> {
         pos.get(i)
@@ -440,23 +491,30 @@ fn run(args: &[String]) -> Result<String, String> {
                 let entry = match store::load_graph(&path) {
                     Err(e) => serde_json::json!({ "name": name, "unreadable": e }),
                     Ok(graph) => {
+                        let (known, unknown, unresolved) = graph.counts();
                         let mut entry = serde_json::json!({
                             "name": name,
                             "target": graph.goal.target,
                             "nodes": graph.nodes.len(),
-                            "known": graph.state.known.len(),
-                            "unknown": graph.state.unknown.len(),
-                            "unresolved": graph.nodes.len()
-                                - graph.state.known.len()
-                                - graph.state.unknown.len(),
+                            "known": known, "unknown": unknown, "unresolved": unresolved,
                         });
                         // Practice is a second, independently corruptible file. Losing it
                         // does not make the goal unreadable, so report the loss in place
                         // of the counts rather than in addition to them.
                         match store::load_fluencies(&store::fluency_path(&path)) {
                             Ok(f) => {
-                                // Only a direct `grade` or `practice` increments
-                                // `attempts`. An `encompasses` edge also opens a fluency
+                                entry["demonstrated"] = progress::ready(&graph, &f).len().into();
+                                // Historical practice counts include topics
+                                // removed in subsequent course revisions.
+                                let ids = graph
+                                    .nodes
+                                    .iter()
+                                    .map(|n| &n.id)
+                                    .collect::<std::collections::BTreeSet<_>>();
+                                entry["inactive_records"] =
+                                    f.keys().filter(|id| !ids.contains(id)).count().into();
+                                // Only direct practice increments `attempts`.
+                                // An `encompasses` edge also opens a fluency
                                 // record for the node underneath, at credited mastery
                                 // and zero attempts — counting those as practised tells
                                 // the learner they drilled something they have never
@@ -464,8 +522,14 @@ fn run(args: &[String]) -> Result<String, String> {
                                 // counting a claim as knowledge.
                                 entry["practised"] =
                                     f.values().filter(|x| x.attempts > 0).count().into();
-                                entry["credited"] =
-                                    f.values().filter(|x| x.attempts == 0).count().into();
+                                entry["credited"] = f
+                                    .values()
+                                    .filter(|x| {
+                                        x.attempts == 0
+                                            && (x.history.is_empty() || x.last_practiced.is_some())
+                                    })
+                                    .count()
+                                    .into();
                                 // Not "retired": reaching the ceiling buys the longest
                                 // review interval, it does not remove a concept from the
                                 // schedule. Reporting it as retirement would promise a
@@ -478,6 +542,11 @@ fn run(args: &[String]) -> Result<String, String> {
                                     .into();
                                 entry["due"] = f
                                     .values()
+                                    .filter(|x| {
+                                        x.attempts > 0
+                                            || x.history.is_empty()
+                                            || x.last_practiced.is_some()
+                                    })
                                     .filter(|x| sched::is_due(x, today, &cfg))
                                     .count()
                                     .into();
@@ -492,13 +561,22 @@ fn run(args: &[String]) -> Result<String, String> {
             json(&serde_json::json!({ "dir": dir, "goals": goals }))
         }
 
+        "schema" if args.iter().any(|a| a == "--study") => {
+            let name = flag(args, "--sample").unwrap_or_else(|| "mandarin".into());
+            json(&benkyou::study::sample(&name)?)
+        }
         "schema" => json(&example_graph()),
 
         "validate" => {
             let path = need_goal(0)?;
+            let _guard = store::lock(&path)?;
             let mut graph = store::load_graph(&path)?;
             let report = graph.validate(RELEVANCE_FLOOR, NODE_CAP);
-            store::save_graph(&path, &graph)?;
+            let preview = args.iter().any(|a| a == "--preview");
+            let material_issue = benkyou::study::check_repair(&path, &graph).err();
+            if !preview && material_issue.is_none() {
+                store::save_graph(&path, &graph)?;
+            }
             let cycles = report.cycles.len();
             // A repair the author might not have noticed is worth naming in the same
             // breath, because the file has already been rewritten by the time they read
@@ -509,11 +587,19 @@ fn run(args: &[String]) -> Result<String, String> {
                 + report.dropped_over_cap.len()
                 + report.dangling_edges.len();
             let body = json(&serde_json::json!({
-                "clean": report.is_clean(),
+                "clean": report.is_clean() && material_issue.is_none(),
+                "material_issue":material_issue,
+                "preview": preview,
                 "nodes": graph.nodes.len(),
                 "edges": graph.edges.len(),
                 "report": report,
             }))?;
+            if let Some(problem) = material_issue {
+                println!("{body}");
+                return Err(format!(
+                    "study material needs attention: {problem}. No changes written."
+                ));
+            }
             // A cycle is not repairable here — the graph is unusable until the author
             // removes an edge, and succeeding quietly is how a wrong curriculum gets
             // studied. Same shape as `gate` on a rejected exercise: the full finding on
@@ -521,6 +607,7 @@ fn run(args: &[String]) -> Result<String, String> {
             if cycles > 0 {
                 println!("{body}");
                 let also = match repaired {
+                    _ if preview => " Preview only. No changes were written.".to_string(),
                     0 => String::new(),
                     n => format!(
                         " {n} unrelated repair(s) were applied and written; see the rest \
@@ -571,6 +658,7 @@ fn run(args: &[String]) -> Result<String, String> {
                 );
             }
 
+            let _guard = store::lock(&path)?;
             let mut graph = store::load_graph(&path)?;
             let mut state = graph.state.clone();
             let report = assess::declare(&graph, &mut state, &known, &unknown, &store::now_iso());
@@ -581,12 +669,11 @@ fn run(args: &[String]) -> Result<String, String> {
             graph.state = state;
             store::save_graph(&path, &graph)?;
 
+            let (known, unknown, remaining) = graph.counts();
             json(&serde_json::json!({
-                "known": graph.state.known.len(),
-                "unknown": graph.state.unknown.len(),
-                "remaining": graph.nodes.len()
-                    - graph.state.known.len()
-                    - graph.state.unknown.len(),
+                "known": known,
+                "unknown": unknown,
+                "remaining": remaining,
                 "primed": report.primed,
                 "retracted": report.retracted,
                 "conflicts": report.conflicts,
@@ -596,8 +683,12 @@ fn run(args: &[String]) -> Result<String, String> {
 
         "ask" => {
             let path = need_goal(0)?;
-            let graph = store::load_graph(&path)?;
-            let asked = assess::asked(&graph.state);
+            let mut graph = store::load_graph(&path)?;
+            let asked = assess::asked_current(&graph);
+            let f = store::load_fluencies(&store::fluency_path(&path))?;
+            let ready = progress::ready(&graph, &f);
+            graph.state.unknown.retain(|id| !ready.contains(id));
+            graph.state.known.extend(ready);
             if let Some(node) = flag(args, "--node") {
                 let n = graph
                     .node(&node)
@@ -618,12 +709,15 @@ fn run(args: &[String]) -> Result<String, String> {
                     "goals": graph.node(&q.node).map(|n| n.goals.clone()).unwrap_or_default(),
                     "asked_so_far": asked.len(),
                 })),
-                Step::Stop(reason) => json(&serde_json::json!({
-                    "stop": reason,
-                    "asked": asked.len(),
-                    "known": graph.state.known.len(),
-                    "unknown": graph.state.unknown.len(),
-                })),
+                Step::Stop(reason) => {
+                    let (known, unknown, _) = graph.counts();
+                    json(&serde_json::json!({
+                        "stop": reason,
+                        "asked": asked.len(),
+                        "known": known,
+                        "unknown": unknown,
+                    }))
+                }
             }
         }
 
@@ -641,6 +735,7 @@ fn run(args: &[String]) -> Result<String, String> {
                     ))
                 }
             };
+            let _guard = store::lock(&path)?;
             let mut graph = store::load_graph(&path)?;
             if !graph.contains(&node) {
                 return Err(format!("record: no node `{node}` in this graph"));
@@ -649,8 +744,7 @@ fn run(args: &[String]) -> Result<String, String> {
                 .node(&node)
                 .map(|n| n.probe.clone())
                 .unwrap_or_default();
-            let before_known = graph.state.known.len();
-            let before_unknown = graph.state.unknown.len();
+            let (before_known, before_unknown, _) = graph.counts();
 
             let mut state = graph.state.clone();
             let outcome = assess::record(
@@ -664,26 +758,30 @@ fn run(args: &[String]) -> Result<String, String> {
             graph.state = state;
             store::save_graph(&path, &graph)?;
 
+            let (known, unknown, remaining) = graph.counts();
             json(&serde_json::json!({
                 "outcome": match outcome {
                     RecordOutcome::Applied => "applied",
                     RecordOutcome::ReAsk => "reask",
                 },
-                "resolved_known": graph.state.known.len() as i64 - before_known as i64,
-                "resolved_unknown": graph.state.unknown.len() as i64 - before_unknown as i64,
-                "known": graph.state.known.len(),
-                "unknown": graph.state.unknown.len(),
-                "remaining": graph.nodes.len() - graph.state.known.len() - graph.state.unknown.len(),
+                "resolved_known": known as i64 - before_known as i64,
+                "resolved_unknown": unknown as i64 - before_unknown as i64,
+                "known": known,
+                "unknown": unknown,
+                "remaining": remaining,
             }))
         }
 
         "fringe" => {
             let path = need_goal(0)?;
             let graph = store::load_graph(&path)?;
+            let f = store::load_fluencies(&store::fluency_path(&path))?;
+            let ready = progress::ready(&graph, &f);
             json(&serde_json::json!({
-                "can_do": graph.inner_fringe(&graph.state.known),
-                "ready_for": graph.outer_fringe(&graph.state.known),
-                "known": graph.state.known.len(),
+                "can_do": graph.inner_fringe(&ready),
+                "ready_for": graph.outer_fringe(&ready),
+                "known": ready.len(),
+                "assessed_known": graph.counts().0,
                 "total": graph.nodes.len(),
             }))
         }
@@ -695,7 +793,11 @@ fn run(args: &[String]) -> Result<String, String> {
             let budget = flag(args, "--budget-mins")
                 .and_then(|v| v.parse::<u32>().ok())
                 .unwrap_or(graph.goal.budget_hours.saturating_mul(60));
-            let plan = graph.plan(&target, &graph.state.known, budget);
+            if !graph.contains(&target) {
+                return Err(format!("plan: no node `{target}` in this graph"));
+            }
+            let f = store::load_fluencies(&store::fluency_path(&path))?;
+            let plan = graph.plan(&target, &progress::ready(&graph, &f), budget);
             let minutes: u32 = plan
                 .iter()
                 .filter_map(|id| graph.node(id))
@@ -729,7 +831,7 @@ fn run(args: &[String]) -> Result<String, String> {
         "practice" => {
             let path = need_goal(0)?;
             let node = pos.get(1).ok_or("practice: missing <node>")?.to_string();
-            let score: f32 = pos
+            let score: f64 = pos
                 .get(2)
                 .ok_or("practice: missing <score>")?
                 .parse()
@@ -738,12 +840,9 @@ fn run(args: &[String]) -> Result<String, String> {
             if !graph.contains(&node) {
                 return Err(format!("practice: no node `{node}` in this graph"));
             }
-            let fpath = store::fluency_path(&path);
-            let mut fluencies = store::load_fluencies(&fpath)?;
-            let cfg = SchedConfig::default();
-            let credited =
-                sched::record_attempt(&graph, &mut fluencies, &node, score, store::today(), &cfg);
-            store::save_fluencies(&fpath, &fluencies)?;
+            let score = benkyou::exercise::unit_score(score)
+                .ok_or("practice: score must be between 0 and 1")?;
+            let credit = progress::record(&path, &node, progress::Review::manual(score)?)?;
             // A score you assigned yourself is the weakest evidence the tool accepts, and
             // for a node a grader could have judged it is the self-preference problem
             // this project exists to avoid. Not refused — a kata done on paper is a real
@@ -758,19 +857,15 @@ fn run(args: &[String]) -> Result<String, String> {
                          `order --kind exercise --node {node}` and let the kata score it."
                     )
                 });
-            json(&serde_json::json!({
-                "node": node,
-                "score": score,
-                "mastery": fluencies.get(&node).map(|f| f.mastery),
-                "also_credited": credited,
-                "warning": self_scored,
-            }))
+            let mut result = serde_json::json!(credit);
+            result["warning"] = serde_json::json!(self_scored);
+            json(&result)
         }
 
         "order" => {
             let path = need_goal(0)?;
             let kind = flag(args, "--kind")
-                .ok_or_else(|| "order: missing --kind cards|exercise|probe".to_string())?;
+                .ok_or_else(|| "order: missing --kind study|cards|exercise|probe".to_string())?;
             let kind = OrderKind::parse(&kind)?;
             let count: usize = match flag(args, "--count") {
                 Some(c) => c
@@ -829,16 +924,23 @@ fn run(args: &[String]) -> Result<String, String> {
                                          `benkyou practice <goal> {n} <score>`, or write \
                                          cards for what sits under it with `--kind cards`."
                                     ),
-                                    None => "order: nothing is practisable — every unlocked \
-                                             concept is at target. Pass --node to override."
-                                        .to_string(),
+                                    None => match sched::focus(&graph,&fluencies,today,&cfg) {
+                                        Some(id) => format!("order: study the knowledge prerequisite `{id}` with `benkyou next <goal>` or `benkyou order <goal> --kind study --node {id}` first"),
+                                        None => "order: no unlocked topic needs practice. Pass --node to request a new variant.".to_string(),
+                                    },
                                 });
                             }
                         }
                     }
                 },
             };
-            json(&order::build(&graph, kind, &node, count)?)
+            let f = store::load_fluencies(&store::fluency_path(&path))?;
+            let mut output = order::with_progress(&graph, &f, kind, &node, count)?;
+            if matches!(kind, OrderKind::Study | OrderKind::Exercise) {
+                let course = benkyou::study::export(&path)?;
+                order::add_material(&mut output, &course, &node);
+            }
+            json(&output)
         }
 
         "cards" => {
@@ -848,6 +950,8 @@ fn run(args: &[String]) -> Result<String, String> {
             let cards: Vec<benkyou::anki::Card> =
                 serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
             let deck = flag(args, "--deck").unwrap_or_else(|| "benkyou".to_string());
+
+            benkyou::anki::validate_cards(&cards, &deck)?;
 
             // Resolved before the dry run rather than beside the push. The dry run is
             // the rehearsal, so an address `--push` would refuse has to fail here as
@@ -895,67 +999,22 @@ fn run(args: &[String]) -> Result<String, String> {
         }
 
         "gate" => {
-            let dir = need(0, "exercise-dir")?;
+            let dir = need_exercise(0)?;
             let scratch = flag(args, "--scratch")
                 .map(PathBuf::from)
                 .unwrap_or_else(std::env::temp_dir);
             std::fs::create_dir_all(&scratch).map_err(|e| e.to_string())?;
-            let at = store::now_iso();
             let backend = backend(args)?;
-            let report = run_gate(&dir, &scratch, &at, &backend)?;
-            let body = report.json();
-            let text = json(&body)?;
-            match report.outcome {
-                GateOutcome::Validated(gate) => {
-                    // Persist it. An exercise is showable *because* the gate has run,
-                    // and `attempt` has no other way to know that it did.
-                    //
-                    // Into a sidecar, never into `task.toml`: the digest inside this
-                    // record covers the authored files byte for byte, which is only
-                    // possible while the tool never writes to them.
-                    exercise::write_gate(&dir, &gate)?;
-
-                    // And into the bank, because this is the moment the exercise
-                    // became worth keeping: it has been run twice and against every
-                    // wrong answer its author named. The directory it was written to
-                    // is usually under /tmp and will not survive the week.
-                    //
-                    // Best-effort. A bank that cannot be written is worth reporting
-                    // and never worth failing a gate over - the verdict was earned,
-                    // and the sidecar beside the exercise already records it.
-                    let mut body = body;
-                    let task = exercise::load(&dir)?;
-                    // The attestation is the gate record verbatim. Summarising it
-                    // would throw away the `Runner`, which is the thing that decides
-                    // whether this verdict still applies on the machine that later
-                    // picks the bundle up.
-                    match bank::bank_dir()
-                        .and_then(|b| bank::deposit(&b, &dir, &gate.digest, &task, &gate))
-                    {
-                        Ok(path) => {
-                            body["banked"] = serde_json::json!({
-                                "digest": gate.digest,
-                                "path": path.display().to_string(),
-                            });
-                        }
-                        Err(e) => body["bank_failed"] = e.into(),
-                    }
-                    json(&body)
-                }
-                // A rejected exercise is a failure of the command, not a report:
-                // the caller must not go on to show it to a learner.
-                GateOutcome::Rejected(_) => {
-                    println!("{text}");
-                    Err("gate: exercise rejected — see outcome".into())
-                }
+            let report = run_gate(&dir, &scratch, &store::now_iso(), &backend)?;
+            let body = json(&report.persist(&dir)?)?;
+            if matches!(report.outcome, GateOutcome::Rejected(_)) {
+                println!("{body}");
+                return Err("gate: exercise rejected — see outcome".into());
             }
+            Ok(body)
         }
 
-        // The only command that uses a network, and the only one that is expected to
-        // be slow. Split out from `gate` rather than folded into it so that the
-        // networked step is something a person runs on purpose: a gate that silently
-        // reached an index would make every later verdict depend on what a registry
-        // served that afternoon.
+        // Keep package downloads separate from offline gating and grading.
         "warm" => {
             let dir = need_exercise(0)?;
             let task = exercise::load(&dir)?;
@@ -1090,21 +1149,10 @@ fn run(args: &[String]) -> Result<String, String> {
             let backend = backend(args)?;
             warn_drift(&dir, &backend);
             let attempt = benkyou::attempt::grade(&dir, &task, &root, &backend)?;
-            let score = benkyou::attempt::practice_score(&attempt.verdict);
-
-            let mut practice = serde_json::Value::Null;
-            if let (Some(goal), Some(score)) = (flag(args, "--goal"), score) {
-                let gpath = store::goal_path(&goal).map_err(|e| format!("grade: {e}"))?;
-                let c =
-                    benkyou::attempt::credit(&gpath, &task.task.concept_id, score, store::today())
-                        .map_err(|e| format!("grade: {e}"))?;
-                practice = serde_json::json!({
-                    "node": c.node,
-                    "score": c.score,
-                    "mastery": c.mastery,
-                    "also_credited": c.also_credited,
-                });
-            }
+            let practice = match flag(args, "--goal") {
+                Some(goal) => attempt.credit(&store::goal_path(&goal)?, &task)?,
+                None => None,
+            };
 
             let passed = attempt.verdict.is_pass();
             let text = json(&serde_json::json!({

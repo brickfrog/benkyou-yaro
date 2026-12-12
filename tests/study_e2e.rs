@@ -1,0 +1,852 @@
+//! Full CLI round trips. No shared goal directory, browser, account or model.
+use benkyou::store::Scratch;
+use serde_json::{json, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+mod support;
+
+struct Learner(Scratch);
+
+impl Learner {
+    fn new() -> Self {
+        Self(Scratch::new(&std::env::temp_dir()).unwrap())
+    }
+    fn root(&self) -> &Path {
+        self.0.path()
+    }
+    fn goal(&self, name: &str) -> PathBuf {
+        self.root().join(format!("data/benkyou/goals/{name}.json"))
+    }
+    fn run(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_benkyou"))
+            .args(args)
+            .env("XDG_DATA_HOME", self.root().join("data"))
+            .env("XDG_STATE_HOME", self.root().join("state"))
+            .env("XDG_CACHE_HOME", self.root().join("cache"))
+            .env("TMPDIR", self.root())
+            .output()
+            .unwrap()
+    }
+    fn ok(&self, args: &[&str]) -> Value {
+        let o = self.run(args);
+        assert!(
+            o.status.success(),
+            "{args:?} failed: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        serde_json::from_slice(&o.stdout).unwrap()
+    }
+    fn error(&self, args: &[&str]) -> String {
+        let o = self.run(args);
+        assert!(!o.status.success(), "{args:?} should have been refused");
+        String::from_utf8(o.stderr).unwrap()
+    }
+    fn pairs(&self, text: &str) {
+        let file = self.root().join("input.txt");
+        fs::write(&file, text).unwrap();
+        self.ok(&["init", "test", "--pairs", file.to_str().unwrap()]);
+    }
+}
+
+fn complete(name: &str, expected: usize) {
+    let l = Learner::new();
+    let material = l.ok(&["schema", "--study", "--sample", name]);
+    let input = l.ok(&["init", name, "--sample", name]);
+    assert_eq!(input["study"]["inventory"]["activities"], expected);
+    let mut state = l.ok(&["next", name]);
+    let mut visited = std::collections::BTreeSet::new();
+    for _ in 0..60 {
+        let p = &state["prompt"];
+        let rev = state["revision"].as_str().unwrap();
+        assert_eq!(
+            state,
+            l.ok(&["next", name]),
+            "a fresh process must resume the same step"
+        );
+        if state["phase"] == "summary" {
+            break;
+        }
+        let item = material["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == p["id"])
+            .unwrap();
+        let mut args = vec!["next", name, "--revision", rev];
+        let text;
+        match state["phase"].as_str().unwrap() {
+            "question" => {
+                if name == "algorithms" && p["id"] == "pair" {
+                    assert!(visited.contains(&json!("complement").to_string()));
+                    assert!(visited.contains(&json!("order").to_string()));
+                }
+                assert!(visited.insert(p["id"].to_string()), "repeat: {p}");
+                for field in [
+                    "answer_key",
+                    "explanation",
+                    "answers",
+                    "value",
+                    "answer",
+                    "rubric",
+                    "sample",
+                    "hint",
+                ] {
+                    assert!(p.get(field).is_none(), "leaked {field}: {p}");
+                }
+                let kind = p["kind"].as_str().unwrap();
+                match kind {
+                    "lesson" => args.push("--continue"),
+                    "code" => {
+                        let code = &p["code"];
+                        let work = Path::new(
+                            code["workspace"]
+                                .as_str()
+                                .unwrap_or_else(|| panic!("code missing: {p}")),
+                        );
+                        assert!(work.starts_with(l.root()));
+                        assert!(!work.join("check").exists());
+                        let run = l.ok(&["next", name, "--run", "--revision", rev]);
+                        assert_eq!(run["output"]["exit"], 0);
+                        assert!(run["credit"].is_null());
+                        let body = match item["id"].as_str().unwrap() {
+                            "pair" => {
+                                r#"def pair_sum(values, target):
+    earlier = {}
+    for j, v in enumerate(values):
+        if target-v in earlier:
+            return (earlier[target-v], j)
+        if v not in earlier:
+            earlier[v] = j
+"#
+                            }
+                            "gap" => {
+                                r#"def longest_gap(readings):
+    left, answer = {}, 0
+    for index, x in enumerate(readings):
+        if x not in left:
+            left[x] = index
+        answer = max(answer, index-left[x])
+    return answer
+"#
+                            }
+                            _ => unreachable!(),
+                        };
+                        fs::write(work.join("solution.py"), body).unwrap();
+                        state = l.ok(&[
+                            "next",
+                            name,
+                            "--submit",
+                            "--revision",
+                            run["revision"].as_str().unwrap(),
+                        ]);
+                        assert_eq!(state["output"]["verdict"], "Pass", "{state}");
+                        continue;
+                    }
+                    _ => {
+                        text = match kind {
+                            "recall" => item["answers"][0].as_str().unwrap().into(),
+                            "choice" => item["answer"].as_str().unwrap().into(),
+                            "number" => {
+                                format!("{} {}", item["value"], item["unit"].as_str().unwrap_or(""))
+                            }
+                            "sequence" => item["parts"].to_string(),
+                            "self" => "An independent response.".to_string(),
+                            _ => unreachable!(),
+                        };
+                        args.extend(["--answer", &text]);
+                    }
+                }
+            }
+            "rating" => {
+                assert!(p["rubric"].is_array());
+                assert!(state["credit"].is_null());
+                args.extend(["--rate", "good"]);
+            }
+            "feedback" => {
+                assert_eq!(state["credit"]["score"], 1.0, "{p}");
+                assert_eq!(state["credit"]["demonstrated"], true);
+                if p["kind"] == "self" {
+                    assert_eq!(state["credit"]["source"], "self_rated");
+                }
+                args.push("--continue");
+            }
+            other => panic!("{other}"),
+        }
+        state = l.ok(&args);
+    }
+    assert_eq!(state["phase"], "summary");
+    assert_eq!(state["summary"]["activities"], expected, "{state}");
+    let samples = l.ok(&["samples"]);
+    let catalog = samples
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == name)
+        .unwrap();
+    assert_eq!(catalog["title"], state["target"]);
+    assert_eq!(catalog["activities"], state["summary"]["activities"]);
+    assert_eq!(catalog["seconds"], state["summary"]["estimated"]);
+    assert_eq!(state["inventory"]["demonstrated"], 4);
+    assert_eq!(state["inventory"]["due"], 0);
+    assert_eq!(state["inventory"]["new"], 0);
+    assert_eq!(l.ok(&["overview", name])["sessions"], 1);
+    let done = l.ok(&["next", name, "--new"]);
+    assert_eq!(done["phase"], "summary");
+    assert_eq!(done["summary"]["activities"], 0);
+    let extra = l.ok(&["next", name, "--new", "--mode", "extra"]);
+    assert_eq!(extra["phase"], "question");
+    assert_eq!(l.ok(&["goals"])["goals"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn a_mandarin_exchange_from_first_word_to_conversation() {
+    complete("mandarin", 11);
+}
+#[test]
+fn a_chemistry_session_with_calculations_and_a_self_check() {
+    complete("chemistry", 11);
+}
+#[test]
+fn a_python_session_gates_runs_and_grades_two_distinct_problems() {
+    if support::sandbox().is_some() {
+        complete("algorithms", 7);
+    }
+}
+
+#[test]
+fn interview_schedule_plan_and_authoring_agree_on_the_next_skill() {
+    let l = Learner::new();
+    let graph = l.ok(&["schema"]);
+    let file = l.root().join("graph.json");
+    fs::write(&file, graph.to_string()).unwrap();
+    l.ok(&["init", "ramp", "--from", file.to_str().unwrap()]);
+    for id in ["pod_lifecycle", "kubectl_inspect"] {
+        l.ok(&["record", "ramp", id, "pass"]);
+    }
+    l.ok(&["practice", "ramp", "kubectl_inspect", "1"]);
+    let target = "debug_crashloop";
+    assert_eq!(l.ok(&["fringe", "ramp"])["ready_for"], json!([target]));
+    assert_eq!(l.ok(&["session", "ramp"])["focus"], target);
+    assert_eq!(l.ok(&["plan", "ramp", target])["plan"][0], target);
+    assert_eq!(
+        l.ok(&["order", "ramp", "--kind", "exercise"])["node"]["id"],
+        target
+    );
+    assert_eq!(l.ok(&["next", "ramp"])["prompt"]["node"], target);
+}
+
+#[test]
+fn repeated_grades_and_resubmitting_the_same_program_in_study_agree() {
+    if support::sandbox().is_none() {
+        return;
+    }
+    let l = Learner::new();
+    l.ok(&["init", "python", "--sample", "algorithms"]);
+    l.ok(&["practice", "python", "trace", "1"]);
+    let first = l.ok(&["next", "python", "--topic", "find_pair"]);
+    let work = Path::new(first["prompt"]["code"]["workspace"].as_str().unwrap());
+    assert!(work.starts_with(l.root()));
+    let bank = l.ok(&["items", "--concept", "find_pair"]);
+    assert_eq!(bank["items"][0]["last_gate"]["passed"], true);
+    let digest = bank["items"][0]["digest"].as_str().unwrap();
+    let args = [
+        "grade",
+        digest,
+        "--work",
+        work.parent().unwrap().to_str().unwrap(),
+        "--goal",
+        "python",
+    ];
+    // The starter passes the no-solution inputs and fails every real pair.
+    for counted in [true, false] {
+        let out = l.run(&args);
+        assert!(!out.status.success());
+        let body: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let score = body["verdict"]["Fail"]["correctness"].as_f64().unwrap();
+        assert!(score > 0.0 && score < 1.0);
+        assert_eq!(body["practice"]["counted"], counted);
+        assert_eq!(body["practice"]["demonstrated"], false);
+    }
+    assert_eq!(
+        l.ok(&["fringe", "python"])["ready_for"],
+        json!(["find_pair"])
+    );
+    fs::write(work.join("solution.py"), PAIR_SOLUTION).unwrap();
+    let success = l.ok(&args);
+    assert_eq!(success["practice"]["counted"], true);
+    assert_eq!(success["practice"]["demonstrated"], true);
+    let repeated = l.ok(&args);
+    assert_eq!(repeated["practice"]["counted"], false);
+    let submitted = l.ok(&["next", "python", "--submit"]);
+    assert_eq!(submitted["output"]["verdict"], "Pass");
+    assert_eq!(submitted["credit"]["counted"], false);
+    assert_eq!(
+        submitted["credit"]["mastery"],
+        success["practice"]["mastery"]
+    );
+    assert_eq!(
+        submitted["credit"]["due_day"],
+        success["practice"]["due_day"]
+    );
+    let map = l.ok(&["topics", "python"]);
+    assert_eq!(map["topics"][1]["attempts"], 2);
+    assert_eq!(map["topics"][2]["requires"], json!([]));
+}
+
+#[test]
+fn draft_hint_note_retry_and_saved_session_survive_processes() {
+    let l = Learner::new();
+    l.ok(&["init", "cafe", "--sample", "mandarin"]);
+    l.ok(&["next", "cafe"]);
+    let first = l.ok(&["next", "cafe", "--continue"]);
+    let rev = first["revision"].as_str().unwrap();
+    l.ok(&[
+        "next",
+        "cafe",
+        "--draft",
+        "t",
+        "--note",
+        "Tone 2",
+        "--star",
+        "--revision",
+        rev,
+    ]);
+    assert!(l
+        .error(&["next", "cafe", "--answer", "tea", "--revision", rev])
+        .contains("changed"));
+    let resumed = l.ok(&["next", "cafe"]);
+    assert_eq!(resumed["draft"], "t");
+    assert_eq!(resumed["starred"], true);
+    assert_eq!(l.ok(&["notes", "cafe"])[0]["note"], "Tone 2");
+    let hint = l.ok(&["next", "cafe", "--hint"]);
+    assert!(hint["prompt"]["hint"].is_string());
+    let assisted = l.ok(&["next", "cafe", "--answer", "tea"]);
+    assert_eq!(assisted["credit"]["demonstrated"], false);
+    assert_eq!(assisted["credit"]["assisted"], true);
+    l.error(&["next", "cafe", "--answer", "tea"]);
+    let other = l.ok(&["next", "cafe", "--continue"]);
+    assert_eq!(other["prompt"]["id"], "coffee-choice");
+    let again = l.ok(&["next", "cafe", "--skip"]);
+    assert_eq!(again["prompt"]["id"], "tea-en");
+    assert!(again["prompt"]["hint"].is_null());
+    let clean = l.ok(&["next", "cafe", "--answer", "  TEA  "]);
+    assert_eq!(clean["credit"]["demonstrated"], true);
+    assert_eq!(clean["summary"]["skipped"], 1);
+    let summary = l.ok(&["next", "cafe", "--finish"]);
+    assert_eq!(summary["summary"]["assisted"], 1);
+    assert_eq!(summary["notes"][0]["note"], "Tone 2");
+    let review = l.ok(&["next", "cafe", "--new", "--mode", "review"]);
+    assert_eq!(review["prompt"]["id"], "tea-en");
+}
+
+#[test]
+fn any_subject_from_pairs_and_no_repeat_padding() {
+    let l = Learner::new();
+    l.pairs("Author of Beloved :: Toni Morrison\nComposer of The Four Seasons\tAntonio Vivaldi\n");
+    l.error(&["init", "test", "--sample", "chemistry"]);
+    let first = l.ok(&["next", "test"]);
+    assert_eq!(first["prompt"]["kind"], "recall");
+    l.error(&["next", "test", "--new"]);
+    assert_eq!(
+        l.ok(&["next", "test", "--answer", "no idea"])["credit"]["score"],
+        0.0
+    );
+    l.ok(&["next", "test", "--continue"]);
+    l.ok(&["next", "test", "--answer", "Antonio Vivaldi"]);
+    l.ok(&["next", "test", "--continue"]);
+    l.ok(&["next", "test", "--answer", "Toni   Morrison"]);
+    let summary = l.ok(&["next", "test", "--continue"]);
+    assert_eq!(summary["summary"]["activities"], 3);
+    assert_eq!(summary["revisit"], json!([]));
+    assert_eq!(summary["inventory"]["waiting"], 2);
+    assert_eq!(
+        summary["inventory"]["next_due"].as_i64().unwrap(),
+        summary["today"].as_i64().unwrap() + 1
+    );
+}
+
+#[test]
+fn editing_an_active_prompt_never_grades_against_an_invisible_answer() {
+    let l = Learner::new();
+    l.pairs("The capital of Canada :: Ottawa");
+    l.ok(&["next", "test"]);
+    l.ok(&["next", "test", "--draft", "Ott"]);
+    let path = l.goal("test");
+    let mut course: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    course["items"][0]["answers"] = json!(["something else"]);
+    fs::write(&path, course.to_string()).unwrap();
+    l.error(&["next", "test", "--answer", "Ottawa"]);
+    let changed = l.ok(&["next", "test"]);
+    assert_eq!(changed["phase"], "changed");
+    assert_eq!(changed["draft"], "Ott");
+    assert_eq!(l.ok(&["next", "test", "--finish"])["phase"], "summary");
+    assert_eq!(l.ok(&["next", "test", "--new"])["phase"], "question");
+}
+
+#[test]
+fn graph_repairs_do_not_erase_authored_material() {
+    let l = Learner::new();
+    l.ok(&["init", "m", "--sample", "mandarin"]);
+    l.ok(&["validate", "m"]);
+    l.ok(&["seed", "m", "--prior", "drinks=0.6"]);
+    l.ok(&["record", "m", "drinks", "pass"]);
+    assert_eq!(l.ok(&["overview", "m"])["inventory"]["activities"], 11);
+}
+
+#[test]
+fn rejects_bad_settings_bad_material_and_unsafe_names() {
+    let l = Learner::new();
+    l.error(&["init", "../data", "--sample", "mandarin"]);
+    l.error(&["init", "bad.session", "--sample", "mandarin"]);
+    l.error(&["next", "test", "--minutes", "0"]);
+    l.error(&["next", "test", "--size", "101"]);
+    l.error(&["next", "test", "--hint", "--skip"]);
+    l.error(&["study", "--unsafe-host"]);
+    let mut course = l.ok(&["schema", "--study"]);
+    course["items"][1]["node"] = json!("missing");
+    let bad = l.root().join("bad.json");
+    fs::write(&bad, course.to_string()).unwrap();
+    assert!(l
+        .error(&["init", "bad", "--from", bad.to_str().unwrap()])
+        .contains("unknown topic"));
+    assert!(!l.goal("bad").exists());
+}
+
+#[test]
+fn concurrent_editors_can_only_commit_the_same_revision_once() {
+    let l = Learner::new();
+    l.pairs("Command for usage :: --help");
+    let session = l.ok(&["next", "test"]);
+    let rev = session["revision"].as_str().unwrap();
+    let submit = || l.run(&["next", "test", "--answer", "--help", "--revision", rev]);
+    let results = std::thread::scope(|s| {
+        let a = s.spawn(submit);
+        let b = s.spawn(submit);
+        [a.join().unwrap(), b.join().unwrap()]
+    });
+    assert_eq!(results.iter().filter(|o| o.status.success()).count(), 1);
+    let rejected = results.iter().find(|o| !o.status.success()).unwrap();
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("changed in another"));
+    let feedback = l.ok(&["next", "test", "--note", "--version"]);
+    assert_eq!(feedback["note"], "--version");
+    assert_eq!(feedback["summary"]["correct"], 1);
+    let f = benkyou::store::load_fluencies(&benkyou::store::fluency_path(&l.goal("test"))).unwrap();
+    assert_eq!(f["q1"].attempts, 1);
+    assert_eq!(f["q1"].history.len(), 1);
+    assert_eq!(l.ok(&["ask", "test"])["stop"], "complete");
+    assert_eq!(l.ok(&["ask", "test", "--node", "q1"])["ask"], "q1");
+}
+
+#[test]
+fn a_brief_can_be_filled_previewed_and_added_alongside_an_active_draft() {
+    let l = Learner::new();
+    l.pairs("What is the capital of Peru? :: Lima");
+    l.ok(&["next", "test"]);
+    l.ok(&[
+        "next",
+        "test",
+        "--answer",
+        "private answer",
+        "--note",
+        "private note",
+        "--star",
+    ]);
+    let end = l.ok(&["next", "test", "--finish"]);
+    let brief = &end["follow_up"];
+    assert_eq!(brief["order"], "study");
+    assert_eq!(brief["context"]["existing_material"][0]["id"], "q1");
+    assert!(!brief.to_string().contains("private"));
+    assert!(!brief.to_string().contains("Lima"));
+    assert!(!brief.to_string().contains("submission"));
+    let goal = l.goal("test");
+    let before = fs::read(&goal).unwrap();
+    l.ok(&["next", "test", "--new"]);
+    let active = l.ok(&["next", "test", "--draft", "Li"]);
+    let order = l.ok(&[
+        "order", "test", "--kind", "study", "--node", "q1", "--count", "1",
+    ]);
+    let mut item = order["write"]["template"].clone();
+    item["kind"] = json!("recall");
+    item["id"] = json!("reverse");
+    item["prompt"] = json!("Lima is the capital of which country?");
+    item["answers"] = json!(["Peru", "Perú"]);
+    let file = l.root().join("addition.json");
+    fs::write(&file, json!([item]).to_string()).unwrap();
+    let input = file.to_str().unwrap();
+    assert_eq!(
+        l.ok(&["add", "test", "--from", input, "--preview"])["added_items"],
+        1
+    );
+    assert_eq!(before, fs::read(&goal).unwrap());
+    assert_eq!(l.ok(&["add", "test", "--from", input])["activities"], 2);
+    assert!(l
+        .error(&["add", "test", "--from", input])
+        .contains("duplicate"));
+    let resumed = l.ok(&["next", "test"]);
+    assert_eq!(resumed["draft"], "Li");
+    assert_eq!(resumed["note"], "private note");
+    assert_eq!(resumed["revision"], active["revision"]);
+    l.ok(&["next", "test", "--answer", "Lima"]);
+    assert_eq!(
+        l.ok(&["next", "test", "--continue"])["prompt"]["id"],
+        "reverse"
+    );
+    let export = l.ok(&["export", "test"]);
+    assert_eq!(export["items"].as_array().unwrap().len(), 2);
+    assert_eq!(export["state"]["evidence"], json!([]));
+    assert!(!export.to_string().contains("private"));
+}
+
+#[test]
+fn legacy_skill_probe_is_a_diagnostic_and_calls_for_a_checked_exercise() {
+    let l = Learner::new();
+    let mut course = l.ok(&["schema", "--study", "--sample", "algorithms"]);
+    course["items"] = json!([]);
+    course["nodes"].as_array_mut().unwrap().remove(0);
+    course["edges"].as_array_mut().unwrap().remove(0);
+    let file = l.root().join("legacy.json");
+    fs::write(&file, course.to_string()).unwrap();
+    l.ok(&["init", "old", "--from", file.to_str().unwrap()]);
+    let first = l.ok(&["next", "old"]);
+    assert_eq!(first["prompt"]["diagnostic"], true);
+    assert_eq!(first["prompt"]["id"], "@probe:find_pair");
+    l.ok(&["next", "old", "--answer", "My idea"]);
+    let feedback = l.ok(&["next", "old", "--rate", "good"]);
+    assert_eq!(feedback["credit"]["source"], "diagnostic");
+    assert_eq!(feedback["inventory"]["demonstrated"], 0);
+    let summary = l.ok(&["next", "old", "--continue"]);
+    assert_eq!(summary["phase"], "summary");
+    assert_eq!(summary["inventory"]["due"], 0);
+    assert_eq!(summary["inventory"]["blocked"], 2);
+    assert_eq!(summary["inventory"]["needs_practice"], json!(["find_pair"]));
+    assert_eq!(summary["follow_up"]["order"], "exercise");
+    assert_eq!(
+        summary["follow_up"]["attach"]["items"][0]["node"],
+        "find_pair"
+    );
+    assert_eq!(l.ok(&["next", "old", "--new"])["phase"], "summary");
+    assert_eq!(
+        l.ok(&["next", "old", "--new", "--mode", "extra"])["phase"],
+        "question"
+    );
+}
+
+#[test]
+fn malformed_imports_and_repairs_that_orphan_material_leave_the_source_intact() {
+    let l = Learner::new();
+    let mut data = l.ok(&["schema", "--study"]);
+    data["items"] = json!([]);
+    data["nodes"][0]["probe"] = json!(" ");
+    let source = l.root().join("source.json");
+    fs::write(&source, data.to_string()).unwrap();
+    assert!(l
+        .error(&["init", "broken", "--from", source.to_str().unwrap()])
+        .contains("needs a prompt"));
+    assert!(!l.goal("broken").exists());
+    l.pairs("Name one moon of Mars :: Phobos");
+    let goal = l.goal("test");
+    let mut data = l.ok(&["export", "test"]);
+    data["nodes"][0]["relevance"] = json!(0);
+    fs::write(&goal, data.to_string()).unwrap();
+    let original = fs::read(&goal).unwrap();
+    for args in [
+        &["validate", "test", "--preview"][..],
+        &["validate", "test"],
+    ] {
+        let o = l.run(args);
+        assert!(!o.status.success());
+        let report: Value = serde_json::from_slice(&o.stdout).unwrap();
+        assert!(report["material_issue"].is_string());
+        assert_eq!(fs::read(&goal).unwrap(), original);
+    }
+}
+
+const PAIR_SOLUTION: &str = r#"def pair_sum(values, target):
+    seen = {}
+    for j, item in enumerate(values):
+        if target-item in seen:
+            return (seen[target-item], j)
+        seen.setdefault(item, j)
+"#;
+
+#[test]
+fn an_assisted_program_must_be_rebuilt_in_a_fresh_workspace() {
+    if support::sandbox().is_none() {
+        return;
+    }
+    let l = Learner::new();
+    let mut course = l.ok(&["schema", "--study", "--sample", "algorithms"]);
+    course["nodes"] = json!([course["nodes"][1]]);
+    course["edges"] = json!([]);
+    course["items"] = json!([course["items"][4]]);
+    let source = l.root().join("single.json");
+    fs::write(&source, course.to_string()).unwrap();
+    l.ok(&["init", "pair", "--from", source.to_str().unwrap()]);
+    let code = PAIR_SOLUTION;
+    let first = l.ok(&["next", "pair"]);
+    let work = |s: &Value| {
+        PathBuf::from(s["prompt"]["code"]["workspace"].as_str().unwrap()).join("solution.py")
+    };
+    let first_file = work(&first);
+    let starter = fs::read_to_string(&first_file).unwrap();
+    l.ok(&["next", "pair", "--hint"]);
+    fs::write(&first_file, code).unwrap();
+    let credit = l.ok(&["next", "pair", "--submit"]);
+    assert_eq!(credit["result"]["result"], "assisted");
+    assert_eq!(credit["credit"]["demonstrated"], false);
+    let summary = l.ok(&["next", "pair", "--continue"]);
+    assert_eq!(summary["phase"], "summary");
+    assert_eq!(summary["inventory"]["due"], 1);
+    let retry = l.ok(&["next", "pair", "--new"]);
+    let next_file = work(&retry);
+    assert_ne!(first_file, next_file);
+    assert_eq!(fs::read_to_string(&next_file).unwrap(), starter);
+    fs::write(&next_file, code).unwrap();
+    let credit = l.ok(&["next", "pair", "--submit"]);
+    assert_eq!(credit["credit"]["demonstrated"], true);
+    assert_eq!(credit["credit"]["counted"], true);
+    assert_eq!(fs::read_to_string(&first_file).unwrap(), code);
+}
+
+#[test]
+fn the_course_and_addition_in_the_guide_work_together() {
+    let l = Learner::new();
+    let doc = include_str!("../docs/STUDY.md");
+    let mut examples = doc
+        .split("```json\n")
+        .skip(1)
+        .map(|s| s.split("```").next().unwrap());
+    let material = l.root().join("rhythm.json");
+    fs::write(&material, examples.next().unwrap()).unwrap();
+    l.ok(&["init", "rhythm", "--from", material.to_str().unwrap()]);
+    assert_eq!(l.ok(&["next", "rhythm"])["prompt"]["id"], "bar");
+    let number = l.ok(&["next", "rhythm", "--continue"]);
+    assert_eq!(number["prompt"]["id"], "rest");
+    assert_eq!(number["inventory"]["blocked"], 1);
+    l.ok(&["next", "rhythm", "--answer", "1"]);
+    assert_eq!(
+        l.ok(&["next", "rhythm", "--continue"])["prompt"]["id"],
+        "perform"
+    );
+    l.ok(&[
+        "next",
+        "rhythm",
+        "--answer",
+        "I clapped on one, three and four",
+    ]);
+    l.ok(&["next", "rhythm", "--rate", "good"]);
+    let end = l.ok(&["next", "rhythm", "--continue"]);
+    assert_eq!(end["inventory"]["demonstrated"], 2);
+    let input = l.root().join("more.json");
+    fs::write(&input, examples.next().unwrap()).unwrap();
+    l.ok(&[
+        "add",
+        "rhythm",
+        "--from",
+        input.to_str().unwrap(),
+        "--preview",
+    ]);
+    l.ok(&["add", "rhythm", "--from", input.to_str().unwrap()]);
+    assert_eq!(
+        l.ok(&["next", "rhythm", "--new"])["prompt"]["id"],
+        "reverse"
+    );
+    assert_eq!(
+        l.ok(&["next", "rhythm", "--answer", "a minim"])["credit"]["score"],
+        1.0
+    );
+}
+
+#[test]
+fn topic_map_explains_prerequisites_and_focused_practice_stays_on_topic() {
+    let l = Learner::new();
+    l.ok(&["init", "language", "--sample", "mandarin"]);
+    let map = l.ok(&["topics", "language"]);
+    let topics = map["topics"].as_array().unwrap();
+    let cups = topics.iter().find(|v| v["id"] == "cups").unwrap();
+    assert_eq!(cups["requires"], json!(["drinks"]));
+    assert_eq!(topics[0]["attempts"], 0);
+    assert!(l
+        .error(&["next", "language", "--topic", "cups"])
+        .contains("drinks"));
+    assert!(l
+        .error(&["next", "language", "--topic", "nothing"])
+        .contains("unknown topic"));
+    assert!(!benkyou::study::log_path(&l.goal("language")).exists());
+    let first = l.ok(&["next", "language", "--topic", "drinks"]);
+    assert_eq!(first["options"]["mode"], "extra");
+    assert_eq!(first["options"]["topic"], "drinks");
+    assert_eq!(l.ok(&["next", "language"]), first);
+    l.ok(&["next", "language", "--continue"]);
+    l.ok(&["next", "language", "--answer", "tea"]);
+    let choice = l.ok(&["next", "language", "--continue"]);
+    assert_eq!(choice["prompt"]["id"], "coffee-choice");
+    let done = l.ok(&["next", "language", "--skip"]);
+    assert_eq!(done["phase"], "summary");
+    assert!(done["inventory"]["new"].as_u64().unwrap() > 0);
+    let map = l.ok(&["topics", "language"]);
+    assert_eq!(map["recent"][0]["correct"], 1);
+    assert_eq!(map["topics"][0]["attempts"], 1);
+    assert_eq!(map["topics"][0]["demonstrated"], true);
+    let unlocked = l.ok(&["next", "language", "--new", "--topic", "cups"]);
+    assert_eq!(unlocked["prompt"]["node"], "cups");
+}
+
+#[test]
+fn replacing_a_generated_probe_keeps_its_notes_in_the_notebook() {
+    let l = Learner::new();
+    l.pairs("Spell the past tense of go :: went");
+    let path = l.goal("test");
+    let mut course = l.ok(&["export", "test"]);
+    let items = course["items"].take();
+    course.as_object_mut().unwrap().remove("items");
+    fs::write(&path, course.to_string()).unwrap();
+    let input = l.root().join("items.json");
+    fs::write(&input, items.to_string()).unwrap();
+    let args = ["add", "test", "--from", input.to_str().unwrap()];
+    assert_eq!(l.ok(&["next", "test"])["prompt"]["id"], "@probe:q1");
+    l.ok(&[
+        "next",
+        "test",
+        "--star",
+        "--note",
+        "This verb is irregular.",
+    ]);
+    assert!(l.error(&args).contains("finish the active prompt"));
+    l.ok(&["next", "test", "--finish"]);
+    l.ok(&args);
+    let notes = l.ok(&["notes", "test"]);
+    assert_eq!(notes[0]["note"], "This verb is irregular.");
+    assert_eq!(notes[0]["prompt"], "Spell the past tense of go");
+    assert_eq!(notes[0]["archived"], true);
+    assert_eq!(l.ok(&["overview", "test"])["has_notebook"], true);
+    assert_eq!(l.ok(&["next", "test", "--new"])["prompt"]["id"], "q1");
+}
+
+#[test]
+fn a_rewritten_probe_and_a_reopened_pass_can_both_be_asked_again() {
+    let l = Learner::new();
+    l.pairs("One plus one :: 2\nTwo plus two :: 4");
+    let path = l.goal("test");
+    l.ok(&["record", "test", "q1", "skip"]);
+    assert_eq!(
+        l.ok(&["order", "test", "--kind", "probe"])["node"]["id"],
+        "q1"
+    );
+    l.ok(&["record", "test", "q2", "pass"]);
+    let mut goal: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    goal["nodes"][0]["probe"] = json!("What is the sum of one and one?");
+    goal["edges"] = json!([{
+        "from":"q1", "to":"q2", "type":"requires", "strength":1,
+        "confidence":1, "provenance":"user", "reason":"Start with ones"
+    }]);
+    fs::write(&path, goal.to_string()).unwrap();
+    assert_eq!(
+        l.ok(&["validate", "test"])["report"]["reopened"],
+        json!(["q2"])
+    );
+    assert!(l
+        .error(&["order", "test", "--kind", "probe"])
+        .contains("none needs rewriting"));
+    let first = l.ok(&["ask", "test"]);
+    assert_eq!(first["asked_so_far"], 0);
+    assert_eq!(first["probe"], goal["nodes"][0]["probe"]);
+    l.ok(&["record", "test", "q1", "pass"]);
+    let second = l.ok(&["ask", "test"]);
+    assert_eq!(second["asked_so_far"], 1);
+    assert_eq!(second["ask"], "q2");
+    let saved: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(saved["state"]["evidence"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn counts_exclude_retired_topics_even_before_validation() {
+    let l = Learner::new();
+    l.pairs("One plus one :: 2");
+    let path = l.goal("test");
+    let mut goal: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    goal["state"]["known"] = json!(["old"]);
+    goal["state"]["unknown"] = json!(["also_old"]);
+    fs::write(&path, goal.to_string()).unwrap();
+    let seeded = l.ok(&["seed", "test", "--known", "q1"]);
+    assert_eq!(seeded["known"], 0);
+    assert_eq!(seeded["unknown"], 0);
+    assert_eq!(seeded["remaining"], 1);
+    let pass = l.ok(&["record", "test", "q1", "pass"]);
+    assert_eq!(pass["resolved_known"], 1);
+    for response in [pass, l.ok(&["ask", "test"])] {
+        assert_eq!(response["known"], 1);
+        assert_eq!(response["unknown"], 0);
+    }
+}
+
+#[test]
+fn recent_activity_retention_keeps_seven_recaps_and_no_private_answers() {
+    let l = Learner::new();
+    l.pairs("State the rule :: secret-key");
+    for i in 0..9 {
+        l.ok(&["next", "test", "--new", "--mode", "extra", "--size", "1"]);
+        let answer = if i % 2 == 0 {
+            "secret-key"
+        } else {
+            "a wrong guess"
+        };
+        l.ok(&["next", "test", "--answer", answer, "--note", "private note"]);
+        l.ok(&["next", "test", "--continue"]);
+    }
+    let map = l.ok(&["topics", "test"]);
+    assert_eq!(map["sessions"], 9);
+    let recent = map["recent"].as_array().unwrap();
+    assert_eq!(recent.len(), 7);
+    assert_eq!(recent[0]["results"][0]["prompt"], "State the rule");
+    assert_eq!(recent[0]["results"][0]["result"], "correct");
+    assert_eq!(recent[1]["results"][0]["result"], "missed");
+    for text in ["secret-key", "a wrong guess", "private note"] {
+        assert!(!map.to_string().contains(text));
+    }
+    let overview = l.ok(&["overview", "test"]);
+    assert!(overview["last"].get("results").is_none());
+    assert_eq!(overview["last"]["correct"], 1);
+    let log: Value =
+        serde_json::from_slice(&fs::read(l.goal("test").with_extension("session.json")).unwrap())
+            .unwrap();
+    assert_eq!(log["history"][0]["correct"], 1);
+    assert_eq!(log["history"][1]["missed"], 1);
+    assert!(log["history"][1].get("results").is_none());
+    assert!(log["history"][2]["results"].is_array());
+}
+
+#[test]
+fn a_miss_outside_the_session_cannot_bypass_the_active_prompts_prerequisite() {
+    let l = Learner::new();
+    l.pairs("One plus one :: 2\nTwo plus two :: 4");
+    let path = l.goal("test");
+    let mut goal: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    goal["edges"] = json!([{
+        "from":"q1", "to":"q2", "type":"requires", "strength":1,
+        "confidence":1, "provenance":"user", "reason":"Start with ones"
+    }]);
+    fs::write(&path, goal.to_string()).unwrap();
+    l.ok(&["practice", "test", "q1", "1"]);
+    let active = l.ok(&["next", "test", "--topic", "q2"]);
+    assert_eq!(active["prompt"]["id"], "q2");
+    l.ok(&["next", "test", "--draft", "4"]);
+    l.ok(&["practice", "test", "q1", "0"]);
+    assert!(l
+        .error(&["next", "test", "--answer", "4"])
+        .contains("locked"));
+    let blocked = l.ok(&["next", "test"]);
+    assert_eq!(blocked["phase"], "changed");
+    assert_eq!(blocked["draft"], "4");
+    assert_eq!(blocked["summary"]["activities"], 0);
+    l.ok(&["practice", "test", "q1", "1"]);
+    let restored = l.ok(&["next", "test"]);
+    assert_eq!(restored["phase"], "question");
+    assert_eq!(restored["draft"], "4");
+    assert_eq!(
+        l.ok(&["next", "test", "--answer", "4"])["credit"]["score"],
+        1.0
+    );
+}

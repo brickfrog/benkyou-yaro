@@ -1,0 +1,570 @@
+// Optional headless end-to-end checks. Run against the built CLI with
+// playwright-core on NODE_PATH. All learner data lives under one temp dir.
+"use strict";
+const { chromium } = require("playwright-core");
+const { spawn, execFileSync } = require("node:child_process");
+const { once } = require("node:events");
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const assert = require("node:assert/strict");
+const base = fs.mkdtempSync(path.join(os.tmpdir(), "benkyou-ui-"));
+const env = {
+  ...process.env,
+  XDG_DATA_HOME: base + "/data",
+  XDG_STATE_HOME: base + "/state",
+  XDG_CACHE_HOME: base + "/cache",
+  TMPDIR: base,
+};
+const bin = process.env.BENKYOU_BIN || path.resolve("target/debug/benkyou");
+const cli = (...args) => JSON.parse(execFileSync(bin, args, { env, encoding: "utf8" }));
+const screenshot = async (p, name) => {
+  if (process.env.BENKYOU_SCREENSHOTS)
+    await p.screenshot({
+      path: path.join(process.env.BENKYOU_SCREENSHOTS, name + ".png"),
+      fullPage: true,
+    });
+};
+const click = (p, name) => p.getByRole("button", { name, exact: true }).click();
+const ready = (p, selector) => p.locator(selector).first().waitFor({ state: "visible" });
+const ensureFits = async (p) =>
+  assert(
+    await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    "page overflows at " + p.viewportSize().width
+  );
+const saved = (p) =>
+  p.waitForFunction(() => document.querySelector("#save-status")?.textContent === "Saved");
+const action = async (p, op, fn) => {
+  const after = p.waitForResponse(
+    (r) => r.url().includes("/api/study?") && r.request().postDataJSON()?.action === op
+  );
+  const [res] = await Promise.all([after, fn()]);
+  const data = await res.json();
+  assert.equal(res.status(), 200, JSON.stringify(data));
+  await p.locator("#app[aria-busy=true]").waitFor({ state: "hidden" });
+  return data;
+};
+const press = (p, op, label) => action(p, op, () => click(p, label));
+
+async function drafts(p, browser) {
+  await click(p, "New study set");
+  await p.getByLabel("Set name").fill("Music & art");
+  await p
+    .getByLabel("Questions and answers")
+    .fill("First draft :: car\nWho painted Guernica? :: Picasso");
+  await click(p, "Create & study");
+  await p.locator("#answer, .form-error:not([hidden]), #notice:not([hidden])").first().waitFor();
+  if (!(await p.isVisible("#answer")))
+    throw new Error(
+      await p.locator(".form-error:not([hidden]), #notice:not([hidden])").first().textContent()
+    );
+  await ready(p, "#answer");
+  let release, sent;
+  const blocked = new Promise((done) => {
+    release = done;
+  });
+  const holding = new Promise((done, fail) => {
+    sent = done;
+    setTimeout(() => fail(new Error("no autosave")), 5000).unref();
+  });
+  const writes = [];
+  await p.route("**/api/study?*", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.action === "save" && body.edits.draft) {
+      writes.push(body.edits.draft);
+      if (writes.length === 1) {
+        sent();
+        await blocked;
+      }
+    }
+    await route.continue();
+  });
+  await p.fill("#answer", "cat");
+  await holding;
+  await p.fill("#answer", "car");
+  await p.fill("#note", "Changed one letter.");
+  await click(p, "Star for review");
+  release();
+  await saved(p);
+  assert.deepEqual(writes, ["cat", "car"]);
+  const result = cli("next", "music-art");
+  assert.equal(result.draft, "car");
+  assert.equal(result.note, "Changed one letter.");
+  assert(result.starred);
+  await p.reload();
+  await ready(p, "#answer");
+  assert.equal(await p.inputValue("#answer"), "car");
+  await click(p, "Pause session");
+  await click(p, "Resume");
+  await p.locator("#answer").focus();
+  await p.locator("#answer").dispatchEvent("compositionstart");
+  await p.keyboard.press("Enter");
+  await p.locator("#answer").dispatchEvent("compositionend");
+  assert(await p.isVisible("#answer"));
+  const other = await browser.newPage();
+  other.setDefaultTimeout(6000);
+  await other.goto(p.url());
+  await ready(other, "#answer");
+  const answer = await press(p, "answer", "Check answer");
+  assert.equal(answer.credit.score, 1);
+  await press(p, "continue", "Continue");
+  await other.fill("#answer", "must not land on the next prompt");
+  await ready(other, "#notice");
+  assert.match(await other.innerText("#notice"), /changed in another/);
+  await other.close();
+  assert.equal(cli("next", "music-art").draft, "");
+  await p.fill("#answer", "Picasso");
+  await p.keyboard.press("Enter");
+  await ready(p, ".feedback");
+  await press(p, "continue", "Continue");
+  await ready(p, ".recap");
+  await click(p, "Topics & progress");
+  await ready(p, ".topic-entry");
+  assert.equal(await p.locator(".topic-entry").count(), 2);
+  assert.equal(await p.locator(".recent").count(), 1);
+  await ensureFits(p);
+  await screenshot(p, "topics");
+  await click(p, "View activities");
+  assert.equal(await p.locator(".history-items .result-row").count(), 2);
+  assert(!(await p.innerText(".history-items")).includes("Picasso"));
+  await click(p, "Close");
+  const focused = await press(p, "new", "Practice Who painted Guernica?");
+  assert.equal(focused.options.topic, "q2");
+  assert.equal(focused.prompt.id, "q2");
+  await p.fill("#answer", "Picasso");
+  await press(p, "answer", "Check answer");
+  const recap = await press(p, "continue", "Continue");
+  assert.equal(recap.summary.activities, 1);
+  await click(p, "Plan more practice");
+  const download = p.waitForEvent("download");
+  await click(p, "Download JSON");
+  const brief = JSON.parse(fs.readFileSync(await (await download).path(), "utf8"));
+  assert.equal(brief.order, "study");
+  assert.equal(brief.context.existing_material[0].prompt, "Who painted Guernica?");
+  assert(!JSON.stringify(brief).includes("Picasso"));
+  assert(!JSON.stringify(brief).includes("Changed one letter"));
+  await click(p, "Close");
+  await click(p, "Open notebook");
+  await ready(p, ".note-row");
+  assert.match(await p.innerText(".note-row"), /Changed one letter/);
+  await p.getByLabel("Search notebook").fill("nothing matches");
+  assert(!(await p.isVisible(".note-row")));
+  await p.getByLabel("Search notebook").fill("ONE LeTTeR");
+  await ready(p, ".note-row");
+  await screenshot(p, "notebook");
+  const notes = p.waitForEvent("download");
+  await click(p, "Download notes for Music & art");
+  const text = fs.readFileSync(await (await notes).path(), "utf8");
+  assert.match(text, /★ First draft\nChanged one letter\./);
+  assert(!text.includes("Picasso"));
+  await click(p, "Study sets");
+  await ready(p, ".starter");
+  console.log("PASS latest edit, autosave, pause, resume, IME, notebook, stale tab, brief");
+}
+
+async function build(p) {
+  await click(p, "New study set");
+  await click(p, "Build a set");
+  await p.getByLabel("Set name").fill("Live builder");
+  await p.getByLabel("Question type").selectOption("number");
+  await p.getByLabel("Prompt", { exact: true }).fill("How many sides does a hexagon have?");
+  await p.getByLabel("Expected value").fill("6");
+  await click(p, "Add question");
+  await p.getByLabel("Question type").last().selectOption("self");
+  await p.getByLabel("Prompt", { exact: true }).last().fill("Draw a hexagon.");
+  await p.getByLabel("How to assess").fill("Six straight sides\nClosed shape");
+  await screenshot(p, "builder");
+  await click(p, "Create & study");
+  await p.locator("#answer, .form-error:not([hidden]), #notice:not([hidden])").first().waitFor();
+  if (!(await p.isVisible("#answer")))
+    throw new Error(
+      await p.locator(".form-error:not([hidden]), #notice:not([hidden])").first().textContent()
+    );
+  await ready(p, "#answer");
+  await p.fill("#answer", "nan");
+  await click(p, "Check answer");
+  await ready(p, "#notice");
+  assert.match(await p.innerText("#notice"), /finite number/);
+  assert.equal(cli("next", "live-builder").summary.activities, 0);
+  await p.fill("#answer", "6");
+  await press(p, "answer", "Check answer");
+  await press(p, "continue", "Continue");
+  await p.fill("#answer", "Sketched on paper.");
+  await press(p, "answer", "Compare with rubric");
+  await ready(p, ".ratings");
+  await press(p, "rate", "Good");
+  const end = await press(p, "continue", "Continue");
+  assert.equal(end.summary.correct, 1);
+  assert.equal(end.summary.self_rated, 1);
+  await click(p, "All sets");
+  await ready(p, ".starter");
+  await click(p, "Manage Live builder");
+  const download = p.waitForEvent("download");
+  await click(p, "Export course");
+  const exported = JSON.parse(fs.readFileSync(await (await download).path(), "utf8"));
+  assert.equal(exported.items.length, 2);
+  assert.deepEqual(exported.state.known, []);
+  assert(!exported.notebook);
+  await click(p, "Add activities");
+  await p.getByLabel("Questions and answers").fill("What comes after 42? :: 43");
+  await click(p, "Add activities");
+  await p.locator("dialog").waitFor({ state: "hidden" });
+  await p.getByText(/1 available · 3 activities/).waitFor();
+  await click(p, "Study Live builder");
+  await ready(p, "#answer");
+  assert.match(await p.locator(".prompt").innerText(), /after 42/);
+  await click(p, "All sets");
+  await ready(p, ".starter");
+  console.log("PASS builder, number, rubric, clean export, add and continue");
+}
+
+async function mixedBuilder(p) {
+  await p.setViewportSize({ width: 390, height: 844 });
+  await click(p, "New study set");
+  await click(p, "Build a set");
+  await p.getByLabel("Set name").fill("Symbols and sentences");
+  await p.getByLabel("Prompt", { exact: true }).fill("What is the chemical symbol for cobalt?");
+  await p.getByLabel("Accepted answers").fill("Co");
+  await p.getByLabel("Answer matching").selectOption("exact");
+  await click(p, "Add question");
+  await p.getByLabel("Question type").last().selectOption("sequence");
+  await p.getByLabel("Prompt", { exact: true }).last().fill("Build the word for Chinese language.");
+  await p.getByLabel("Pieces in the right order").fill("中\n文");
+  await p.getByLabel("Join pieces with").selectOption("none");
+  await ensureFits(p);
+  await click(p, "Create & study");
+  await ready(p, "#answer");
+  await p.fill("#answer", "CO");
+  const failed = await press(p, "answer", "Check answer");
+  assert.equal(failed.credit.score, 0);
+  const next = await press(p, "continue", "Continue");
+  assert.deepEqual(next.prompt.parts, ["文", "中"]);
+  await click(p, "中");
+  await click(p, "文");
+  const checked = await press(p, "answer", "Check answer");
+  assert.equal(checked.prompt.answer_key, "中文");
+  assert.equal(checked.credit.score, 1);
+  await press(p, "continue", "Continue");
+  await p.fill("#answer", "Co");
+  await press(p, "answer", "Check answer");
+  const recap = await press(p, "continue", "Continue");
+  assert.deepEqual(recap.revisit, []);
+  await click(p, "Topics & progress");
+  await ready(p, ".topic-entry");
+  await ensureFits(p);
+  await screenshot(p, "mobileTopics");
+  await click(p, "View activities");
+  await ensureFits(p);
+  assert.equal(await p.locator(".history-items .result-row").count(), 3);
+  const review = await action(p, "new", () =>
+    p
+      .locator("dialog")
+      .getByRole("button", { name: /Practice What is the chemical symbol/ })
+      .first()
+      .click()
+  );
+  assert.equal(review.options.topic, "topic-1");
+  await click(p, "Finish");
+  await press(p, "finish", "Finish session");
+  await click(p, "All sets");
+  await ready(p, ".starter");
+  console.log("PASS mobile builder, case sensitivity, Chinese spacing, retry, progress");
+}
+
+async function sample(p, name) {
+  const course = cli("schema", "--study", "--sample", name);
+  if (name === "mandarin") await p.setViewportSize({ width: 390, height: 844 });
+  else await p.setViewportSize({ width: 1320, height: 860 });
+  await ensureFits(p);
+  let state = await press(p, "open", "Start " + course.goal.target);
+  let revised = false;
+  for (let n = 0; n < 60 && state.phase !== "summary"; n++) {
+    const { prompt: q, phase } = state;
+    const data = course.items.find((i) => i.id === q.id);
+    assert(data);
+    await ensureFits(p);
+    if (phase === "feedback") {
+      if (q.kind === "code" && state.credit.score < 1 && !revised) {
+        revised = true;
+        state = await press(p, "retry", "Revise code");
+        continue;
+      }
+      assert.equal(state.credit.score, 1, JSON.stringify(state));
+      state = await press(p, "continue", "Continue");
+    } else if (phase === "rating") {
+      state = await press(p, "rate", "Good");
+    } else if (q.kind === "lesson") {
+      state = await press(p, "continue", "Continue");
+    } else if (q.kind === "code") {
+      assert(q.code, q.unavailable);
+      const starter = await p.inputValue("#editor");
+      await screenshot(p, "code");
+      await p.setViewportSize({ width: 375, height: 780 });
+      await ensureFits(p);
+      await p.setViewportSize({ width: 1320, height: 860 });
+      if (!revised) {
+        const run = await press(p, "run", "Run");
+        assert.equal(run.output.exit, 0);
+        assert.equal(run.credit, null);
+        state = await press(p, "submit", "Submit");
+        assert.equal(state.output.verdict, "Fail");
+        continue;
+      }
+      assert(starter.includes("def "));
+      const code =
+        q.id === "pair"
+          ? "def pair_sum(values, target):\n    seen = {}\n    for i, x in enumerate(values):\n        if target-x in seen: return seen[target-x], i\n        seen.setdefault(x, i)\n"
+          : "def longest_gap(readings):\n    return max((i-readings.index(v) for i, v in enumerate(readings)), default=0)\n";
+      await p.fill("#editor", code);
+      const download = p.waitForEvent("download");
+      await click(p, "Download current file");
+      assert.equal(fs.readFileSync(await (await download).path(), "utf8"), code);
+      state = await press(p, "submit", "Submit");
+      assert.equal(state.output.verdict, "Pass");
+    } else {
+      if (q.kind === "sequence") {
+        await screenshot(p, "sequence");
+        for (const value of data.parts)
+          await p.locator(".pieces").getByRole("button", { name: value, exact: true }).first().click();
+      } else if (q.kind === "choice") {
+        await p.locator(".option-copy").getByText(data.answer, { exact: true }).click();
+      } else {
+        const text =
+          q.kind === "self" ? "My answer" : q.kind === "number" ? String(data.value) : data.answers[0];
+        await p.fill("#answer", text);
+      }
+      state = await press(p, "answer", q.kind === "self" ? "Compare with rubric" : "Check answer");
+    }
+  }
+  assert.equal(state.phase, "summary");
+  assert.equal(state.inventory.demonstrated, 4);
+  if (name === "algorithms") {
+    assert.equal(state.summary.activities, 7);
+    assert.equal(state.summary.revisions, 1);
+    assert.equal(state.summary.estimated, 1175);
+  }
+  await ensureFits(p);
+  await screenshot(p, name + "-summary");
+  await click(p, "All sets");
+  await ready(p, ".goal-row");
+  await ensureFits(p);
+  if (!(await p.locator(".starter").first().isVisible())) await p.locator(".samples summary").click();
+  console.log("PASS browser course", name, state.summary.activities, "activities");
+}
+
+// A task can extend an existing topic without a starter file. Its check
+// writes to work/ on purpose. Only the copy being graded should change.
+async function externalEditor(p) {
+  const task = path.join(base, "blank");
+  for (const folder of ["setup", "solution", "check"])
+    fs.mkdirSync(path.join(task, folder), { recursive: true });
+  const prompt = "Which indices in [3, 7, 1] sum to 10? Write them in answer.txt.";
+  fs.writeFileSync(
+    path.join(task, "instruction.md"),
+    prompt + " Use zero-based indices separated by a space.\n"
+  );
+  fs.writeFileSync(
+    path.join(task, "task.toml"),
+    `schema_version = "1"
+[task]
+id = "pair-trace"
+concept_id = "find_pair"
+kind = "artifact"
+guidance_level = "blank"
+[limits]
+setup_secs = 10
+learner_secs = 10
+check_secs = 10
+[verify]
+cmd = "sh check/grade.sh"
+must_pass = ["correctness"]
+hidden = false
+[[known_bad]]
+id = "one-based"
+trap = "Indexing from one"
+files."answer.txt" = "1 2"
+`
+  );
+  fs.writeFileSync(path.join(task, "solution/solve.sh"), "echo '0 1' > answer.txt\n");
+  fs.writeFileSync(
+    path.join(task, "check/grade.sh"),
+    `score=0
+if [ -f work/answer.txt ] && grep -qx '0 1' work/answer.txt; then score=1; fi
+printf '{"correctness":%s}' "$score" > out/reward.json
+echo changed > work/answer.txt
+`
+  );
+  const digest = cli("gate", task).banked.digest;
+  const course = cli("schema", "--study", "--sample", "algorithms");
+  await click(p, "Manage " + course.goal.target);
+  await click(p, "Add activities");
+  await click(p, "Build a set");
+  await p.getByLabel("Question type").selectOption("code");
+  const select = p.getByLabel("Choose a problem");
+  await select.selectOption("builtin:pair");
+  assert.equal(
+    await p.getByLabel("Prompt", { exact: true }).inputValue(),
+    course.items.find((q) => q.id === "pair").prompt
+  );
+  assert.equal(await select.locator('optgroup[label="Included problems"] option').count(), 2);
+  assert.equal(await select.locator('optgroup[label="Your exercise bank"] option').count(), 1);
+  await select.selectOption("manual");
+  assert(await p.getByLabel("Full exercise digest").isVisible());
+  await select.selectOption(digest);
+  assert(!(await p.getByLabel("Full exercise digest").isVisible()));
+  await p.getByLabel("Prompt", { exact: true }).fill(prompt);
+  await p.setViewportSize({ width: 320, height: 750 });
+  await ensureFits(p);
+  assert(await p.locator("dialog").evaluate((d) => d.scrollWidth <= d.clientWidth));
+  await screenshot(p, "problemPicker");
+  await p.setViewportSize({ width: 1320, height: 860 });
+  await click(p, "Add activities");
+  await p.locator("dialog").waitFor({ state: "hidden" });
+  await p.getByText(/1 available · 8 activities/).waitFor();
+  const current = await press(p, "new", "Study " + course.goal.target);
+  assert.equal(current.inventory.topics, 4);
+  assert(current.prompt.code, current.prompt.unavailable);
+  await ready(p, ".external-editor");
+  assert.equal(await p.locator("#editor").count(), 0);
+  const work = current.prompt.code.workspace;
+  assert(work.startsWith(base + path.sep));
+  const answer = path.join(work, "answer.txt");
+  fs.writeFileSync(answer, "0 1\n");
+  await press(p, "save", "Reload files");
+  await ready(p, "#editor");
+  assert.equal(await p.inputValue("#editor"), "0 1\n");
+  const result = await press(p, "submit", "Submit");
+  assert.equal(result.output.verdict, "Pass");
+  assert.equal(fs.readFileSync(answer, "utf8"), "0 1\n");
+  await press(p, "continue", "Continue");
+  await click(p, "All sets");
+  await ready(p, ".goal-row");
+  console.log("PASS add to an existing skill, external editor, isolated checker");
+}
+
+// The original fixed-queue editor has a separate save path. Exercise it
+// with two real programs that both contain a file named solution.py.
+async function fixedQueue(browser) {
+  const dirs = ["pair", "gap"].map((name) => {
+    const dir = path.join(base, name);
+    fs.cpSync(path.join(__dirname, "../assets/study/algorithms", name), dir, { recursive: true });
+    cli("gate", dir);
+    return dir;
+  });
+  const server = spawn(bin, ["serve", ...dirs, "--no-open"], { env });
+  const p = await browser.newPage();
+  try {
+    const [data] = await once(server.stdout, "data");
+    const url = new URL(String(data).trim());
+    p.setDefaultTimeout(10000);
+    await p.route(/^https:/, (r) => r.abort());
+    await p.addInitScript(() => Object.defineProperty(navigator, "onLine", { get: () => false }));
+    await p.goto(url.href);
+    await p.waitForFunction(() => document.querySelector("#count").textContent === "item 1 of 2");
+    const code = p.locator("textarea.ta:visible");
+    await code.waitFor();
+    await p.click("#submit");
+    await ready(p, "#next");
+    const first = path.join(env.XDG_STATE_HOME, "benkyou/exercises/find_pair/pair/work/solution.py");
+    const second = path.join(env.XDG_STATE_HOME, "benkyou/exercises/longest_gap/gap/work/solution.py");
+    let unblock;
+    const hold = new Promise((r) => {
+      unblock = r;
+    });
+    const messages = [];
+    await p.route("**/api/file", async (route) => {
+      messages.push(route.request().postDataJSON());
+      if (messages.length === 1) await hold;
+      await route.continue();
+    });
+    await Promise.all([
+      p.waitForRequest((r) => r.url().endsWith("/api/file")),
+      code.fill("# first edit"),
+    ]);
+    await code.fill("# latest edit");
+    await p.click("#next");
+    unblock();
+    await p.waitForFunction(() => document.querySelector("#count").textContent === "item 2 of 2");
+    assert.equal(fs.readFileSync(first, "utf8"), "# latest edit");
+    assert.deepEqual(
+      messages.map((m) => [m.i, m.content]),
+      [
+        [0, "# first edit"],
+        [0, "# latest edit"],
+      ]
+    );
+    const stale = await p.request.put(url.origin + "/api/file", {
+      headers: { "X-Benkyou-Token": url.searchParams.get("t") },
+      data: { i: 0, path: "solution.py", content: "stale" },
+    });
+    assert(!stale.ok());
+    assert.match(await stale.text(), /no longer active/);
+    assert.equal(fs.readFileSync(second, "utf8"), await code.inputValue());
+    await p.click("#submit");
+    await ready(p, "#finish");
+    await code.fill("# saved at finish");
+    await p.click("#finish");
+    await ready(p, "#closed");
+    assert.equal(fs.readFileSync(second, "utf8"), "# saved at finish");
+    console.log("PASS fixed queue, delayed edit, Next, stale index, Finish");
+  } finally {
+    await p.close();
+    if (server.exitCode == null) server.kill();
+  }
+}
+
+async function main() {
+  const server = spawn(bin, ["study", "--no-open"], { env });
+  let browser;
+  try {
+    const [data] = await once(server.stdout, "data");
+    const url = String(data).trim();
+    browser = await chromium.launch({
+      headless: true,
+      executablePath: process.env.CHROMIUM || undefined,
+    });
+    const p = await browser.newPage({ viewport: { width: 1320, height: 860 } });
+    p.setDefaultTimeout(15000);
+    const errors = [],
+      external = [];
+    p.on("pageerror", (e) => {
+      console.error(e);
+      errors.push(e.message);
+    });
+
+    p.on("request", (r) => {
+      if (!r.url().startsWith(new URL(url).origin)) external.push(r.url());
+    });
+    await p.goto(url);
+    await ready(p, ".starter");
+    await screenshot(p, "library");
+    for (const width of [320, 390, 600, 770, 850, 1024, 1366]) {
+      await p.setViewportSize({ width, height: 800 });
+      await ensureFits(p);
+    }
+    await drafts(p, browser);
+    await build(p);
+    await mixedBuilder(p);
+    await sample(p, "mandarin");
+    await sample(p, "chemistry");
+    if (process.env.BENKYOU_BROWSER_CODE === "1") {
+      await sample(p, "algorithms");
+      await externalEditor(p);
+    }
+    await click(p, "Close study room");
+    await p.locator("dialog").getByRole("button", { name: "Close study room", exact: true }).click();
+    await ready(p, ".closed");
+    assert.deepEqual(errors, []);
+    assert.deepEqual(external, []);
+    console.log("PASS local resources, 320–1366 px, clean shutdown");
+    if (process.env.BENKYOU_BROWSER_CODE === "1") await fixedQueue(browser);
+  } finally {
+    if (browser) await browser.close();
+    if (server.exitCode == null) server.kill();
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+}
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

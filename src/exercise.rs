@@ -289,13 +289,18 @@ pub struct Gate {
     /// removing one from `task.toml` changes the digest and forces a re-gate.
     #[serde(default)]
     pub known_bad_caught: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rejection: Option<GateFailure>,
 }
 
 impl Gate {
     /// True when every direction held. A record that exists and says otherwise is a
     /// recorded *failure*, which is not the same as no record at all.
     pub fn holds(&self) -> bool {
-        self.solution_passes && self.empty_fails && !self.known_bad_caught.is_empty()
+        self.rejection.is_none()
+            && self.solution_passes
+            && self.empty_fails
+            && !self.known_bad_caught.is_empty()
     }
 
     /// True for a record written before wrong answers were required.
@@ -304,7 +309,10 @@ impl Gate {
     /// perfectly good and simply has not been asked the newer question. The reader
     /// needs "gate it again", not "this is not an exercise".
     pub fn predates_known_bad(&self) -> bool {
-        self.solution_passes && self.empty_fails && self.known_bad_caught.is_empty()
+        self.rejection.is_none()
+            && self.solution_passes
+            && self.empty_fails
+            && self.known_bad_caught.is_empty()
     }
 }
 
@@ -432,6 +440,16 @@ pub struct Task {
 /// [`require_current`] then applies unchanged - including `Runner::stale`, which is
 /// the one that notices the bundle was validated somewhere this machine is not.
 pub fn read_gate(dir: &Path) -> Result<Option<Gate>, String> {
+    // Bundles from earlier releases can still have an old sidecar. Their
+    // append-only history is authoritative after a revalidation.
+    if let Some(latest) = crate::bank::newest_attestation(dir) {
+        if dir
+            .file_name()
+            .is_some_and(|name| name == latest.digest.as_str())
+        {
+            return Ok(Some(latest));
+        }
+    }
     let path = dir.join(GATE_FILE);
     let text = match std::fs::read_to_string(&path) {
         Ok(t) => t,
@@ -454,13 +472,7 @@ pub fn read_gate(dir: &Path) -> Result<Option<Gate>, String> {
 /// the old record or the new one.
 pub fn write_gate(dir: &Path, gate: &Gate) -> Result<(), String> {
     let path = dir.join(GATE_FILE);
-    let tmp = dir.join(format!("{GATE_FILE}.{}.tmp", std::process::id()));
-    let text = serde_json::to_string_pretty(gate).map_err(|e| e.to_string())?;
-    std::fs::write(&tmp, text + "\n").map_err(|e| format!("{}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, &path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("{}: {e}", path.display())
-    })
+    crate::store::save_json(&path, gate)
 }
 
 /// Refuse an exercise whose gate verdict is missing, negative, earned under different
@@ -472,13 +484,28 @@ pub fn write_gate(dir: &Path, gate: &Gate) -> Result<(), String> {
 /// under a runner that no longer exists: run it again, under this one. A record earned
 /// by different bytes: run it again, because the stamp is about a file that no longer
 /// exists.
-pub fn require_current(dir: &Path, backend: &crate::run::Backend) -> Result<(), String> {
-    let gate = read_gate(dir)?.ok_or_else(|| {
+pub fn require_current(dir: &Path, backend: &crate::run::Backend) -> Result<String, String> {
+    let mut gate = read_gate(dir)?.ok_or_else(|| {
         format!(
             "{}: not validated - run `benkyou gate` on it first",
             dir.display()
         )
     })?;
+    // A failed revalidation of the same bytes in a different checkout
+    // revokes an old positive sidecar here too.
+    if gate.holds() && gate.runner.stale(&Runner::of(backend)).is_none() {
+        if let Ok(bank) = crate::bank::bank_dir() {
+            if let Some(latest) = crate::bank::attestations(&bank, &gate.digest)
+                .into_iter()
+                .rev()
+                .find(|g| g.digest == gate.digest && g.runner.stale(&gate.runner).is_none())
+            {
+                if !latest.holds() {
+                    gate = latest;
+                }
+            }
+        }
+    }
     if gate.predates_known_bad() {
         return Err(format!(
             "{}: gated before wrong answers were required - run `benkyou gate` again",
@@ -508,7 +535,7 @@ pub fn require_current(dir: &Path, backend: &crate::run::Backend) -> Result<(), 
             &actual[..actual.len().min(12)],
         ));
     }
-    Ok(())
+    Ok(actual)
 }
 
 /// Advisory notes about a validated exercise. Never a reason to refuse it.
@@ -579,6 +606,19 @@ pub struct Reward {
     pub detail: Option<String>,
 }
 
+/// The full mark is reserved for exactly 1. Recheck this when narrowing
+/// from a JSON or CLI number to the stored single-precision score.
+pub fn unit_score(value: f64) -> Option<f32> {
+    if !(0.0..=1.0).contains(&value) {
+        return None;
+    }
+    Some(if value == 1.0 {
+        1.0
+    } else {
+        (value as f32).min(1.0f32.next_down())
+    })
+}
+
 impl Reward {
     /// Parse a grader's reward file. `detail` is lifted out of the dimension map so a
     /// grader can write both in one flat object.
@@ -597,10 +637,11 @@ impl Reward {
                 continue;
             }
             match v.as_f64() {
-                Some(n) if n.is_finite() => {
-                    dimensions.insert(k.clone(), n as f32);
+                Some(n) => {
+                    let score = unit_score(n)
+                        .ok_or_else(|| format!("dimension `{k}` must be between 0 and 1"))?;
+                    dimensions.insert(k.clone(), score);
                 }
-                Some(_) => return Err(format!("dimension `{k}` is not finite")),
                 None => return Err(format!("dimension `{k}` is not a number")),
             }
         }
@@ -664,6 +705,9 @@ pub fn grade(
         Err(e) => return Verdict::CheckBroken(e),
     };
 
+    if verify.must_pass.is_empty() {
+        return Verdict::CheckBroken("at least one required dimension is needed".into());
+    }
     let mut failed = BTreeMap::new();
     for dim in &verify.must_pass {
         match reward.score(dim) {
@@ -691,20 +735,33 @@ pub enum GateFailure {
     ChecksVacuous(Verdict),
     /// No wrong answer was named, so nothing tested whether the grader discriminates.
     NoKnownBad,
+    InvalidCandidate {
+        id: String,
+        reason: String,
+    },
     /// A named wrong answer passed. The grader does not catch the mistake the author
     /// said it would, which makes the exercise decoration.
-    KnownBadPassed { id: String, trap: String },
+    KnownBadPassed {
+        id: String,
+        trap: String,
+    },
     /// The grader broke on a named wrong answer rather than failing it. It cannot
     /// judge that input at all, so its verdict on any other input is not evidence.
-    KnownBadBrokeTheGrader { id: String, verdict: Verdict },
+    KnownBadBrokeTheGrader {
+        id: String,
+        verdict: Verdict,
+    },
     /// The exercise changed while the gate was running, so no run describes what is
     /// now on disk and there is nothing to certify.
-    ContentChangedDuringGate { before: String, after: String },
+    ContentChangedDuringGate {
+        before: String,
+        after: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum GateOutcome {
-    Validated(Gate),
+    Validated(Box<Gate>),
     Rejected(GateFailure),
 }
 
@@ -731,14 +788,26 @@ pub fn gate_outcome(
         return GateOutcome::Rejected(GateFailure::SolutionFailed(solution.clone()));
     }
     // A broken grader on the empty run is not evidence the checks discriminate.
-    if empty.is_pass() || matches!(empty, Verdict::CheckBroken(_)) {
+    if !matches!(empty, Verdict::Fail(_)) {
         return GateOutcome::Rejected(GateFailure::ChecksVacuous(empty.clone()));
     }
     if known_bad.is_empty() {
         return GateOutcome::Rejected(GateFailure::NoKnownBad);
     }
+    let mut names = std::collections::BTreeSet::new();
     for (candidate, verdict) in known_bad {
-        if let Verdict::CheckBroken(_) = verdict {
+        if candidate.id.trim().is_empty()
+            || candidate.trap.trim().is_empty()
+            || candidate.files.is_empty()
+            || !names.insert(candidate.id.trim())
+        {
+            return GateOutcome::Rejected(GateFailure::InvalidCandidate {
+                id: candidate.id.clone(),
+                reason: "each wrong answer needs a unique name, a misconception and changed files"
+                    .into(),
+            });
+        }
+        if matches!(verdict, Verdict::CheckBroken(_) | Verdict::Timeout(_)) {
             return GateOutcome::Rejected(GateFailure::KnownBadBrokeTheGrader {
                 id: candidate.id.clone(),
                 verdict: verdict.clone(),
@@ -751,23 +820,43 @@ pub fn gate_outcome(
             });
         }
     }
-    GateOutcome::Validated(Gate {
+    GateOutcome::Validated(Box::new(Gate {
         solution_passes: true,
         empty_fails: true,
+        rejection: None,
         known_bad_caught: known_bad.iter().map(|(c, _)| c.id.clone()).collect(),
         validated_at: at.to_string(),
         digest: digest.to_string(),
         runner: Runner::of(backend),
         env: Env::current(),
         deps: deps.to_vec(),
-    })
+    }))
 }
 
 /// Load a `task.toml` from an exercise directory.
 pub fn load(dir: &Path) -> Result<Task, String> {
     let path = dir.join("task.toml");
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+    let task: Task = toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    crate::store::component(&task.task.id)?;
+    if task.task.concept_id.trim().is_empty()
+        || task.verify.cmd.trim().is_empty()
+        || task.verify.must_pass.is_empty()
+        || task
+            .verify
+            .must_pass
+            .iter()
+            .any(|d| d.trim().is_empty() || d == "detail")
+        || task.limits.learner_secs == 0
+        || task.limits.check_secs == 0
+    {
+        return Err(format!(
+            "{}: expected a concept, verify command, required dimensions and positive time limits",
+            path.display()
+        ));
+    }
+    crate::gate::safe_join(&dir.join("out"), &task.verify.reward)?;
+    Ok(task)
 }
 
 #[cfg(test)]
@@ -785,6 +874,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn narrowing_a_reward_never_rounds_partial_credit_up_to_a_pass() {
+        let v = verify(&["correctness"]);
+        let verdict = |s| grade(&v, Some(0), None, Some(s));
+        assert_eq!(verdict(r#"{"correctness":1}"#), Verdict::Pass);
+        assert!(matches!(
+            verdict(r#"{"correctness":0.999999999}"#),
+            Verdict::Fail(_)
+        ));
+        for score in [
+            r#"{"correctness":1.000000001}"#,
+            r#"{"correctness":-1e-60}"#,
+        ] {
+            assert!(matches!(verdict(score), Verdict::CheckBroken(_)));
+        }
+        assert_eq!(unit_score(f64::NAN), None);
+        assert_eq!(unit_score(f64::INFINITY), None);
+    }
+
     fn trap(id: &str) -> KnownBad {
         KnownBad {
             id: id.into(),
@@ -798,7 +906,7 @@ mod tests {
         static ONE: LazyLock<KnownBad> = LazyLock::new(|| KnownBad {
             id: "trap".into(),
             trap: "a named misconception".into(),
-            files: BTreeMap::new(),
+            files: trap("trap").files,
         });
         vec![(
             &*ONE,
@@ -883,6 +991,7 @@ mod tests {
             empty_fails: true,
             validated_at: "t".into(),
             digest: "d".into(),
+            rejection: None,
             known_bad_caught: Vec::new(),
             runner: Runner::of(&crate::run::Backend::UnsafeHost),
             env: Env::current(),
@@ -1052,6 +1161,7 @@ mod tests {
             empty_fails,
             validated_at: "t".into(),
             digest: "d".into(),
+            rejection: None,
             known_bad_caught: vec!["trap".into()],
             runner: Runner::of(&crate::run::Backend::UnsafeHost),
             env: Env::current(),
@@ -1144,6 +1254,7 @@ mod tests {
         let container = |engine_version: &str, id: &str| {
             Runner::of(&crate::run::Backend::Container {
                 cli: "/usr/bin/docker".into(),
+                user: (1000, 1000),
                 engine: "docker",
                 version: engine_version.into(),
                 image: image(id),

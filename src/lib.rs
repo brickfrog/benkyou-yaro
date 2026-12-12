@@ -1,6 +1,6 @@
-//! benkyou-yaro: learn a new domain quickly.
+//! Benkyou runs local study sessions from a course or prerequisite graph.
 //!
-//! The graph is scaffolding; [`graph::State`] is the product. See DESIGN.md.
+//! [`study`] coordinates prompts, evidence, review and resumable work.
 
 pub mod anki;
 pub mod assess;
@@ -13,8 +13,10 @@ pub mod exercise;
 pub mod gate;
 pub mod graph;
 pub mod order;
+pub mod progress;
 pub mod record;
 pub mod run;
 pub mod sched;
 pub mod serve;
 pub mod store;
+pub mod study;

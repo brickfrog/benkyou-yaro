@@ -1,14 +1,16 @@
 //! Persistence, and where it lives.
 //!
-//! One JSON file per goal, holding the graph and the learner state, plus a sibling
-//! file of practice fluency. Plain, diffable, and regenerable — the graph half is
-//! disposable and the `state` half is the only thing worth backing up. See DESIGN.md §1.
+//! One JSON file per goal with its graph, material and interview state. Sibling
+//! files hold direct practice, resumable sessions and notebook entries.
 //!
 //! Those files have a home, and the tool knows it. A study tool that makes the user
 //! name a path on every invocation is a tool that gets a `~/benkyou` invented for it,
 //! which is how this module came to own XDG resolution.
 
 use std::ffi::OsStr;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use crate::graph::Graph;
@@ -92,8 +94,7 @@ pub fn list_goals() -> Result<Vec<String>, String> {
 
 /// The goals directory, created if absent.
 ///
-/// The binary never writes the first graph — generation lives in the host agent — so
-/// the directory has to exist before anything the agent does can land in it.
+/// Shared by imported courses, the study room and agent-authored graphs.
 pub fn goals_dir() -> Result<PathBuf, String> {
     let dir = data_dir()?.join("goals");
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -118,7 +119,7 @@ fn goal_names_in(dir: &Path) -> Result<Vec<String>, String> {
         };
         // `<name>.fluency.json` is a sibling of `<name>.json`, not a goal of its own —
         // listing it would send the caller to load practice history as a graph.
-        if !stem.ends_with(".fluency") {
+        if !stem.ends_with(".fluency") && !stem.ends_with(".session") {
             out.push(stem);
         }
     }
@@ -133,7 +134,23 @@ fn goal_names_in(dir: &Path) -> Result<Vec<String>, String> {
 /// throwaway sealed directory grading needs — so it is keyed by concept and slug and
 /// is deliberately not itself called `work`.
 pub fn work_root(concept: &str, slug: &str) -> Result<PathBuf, String> {
+    component(concept)?;
+    component(slug)?;
     Ok(state_dir()?.join("exercises").join(concept).join(slug))
+}
+
+/// An id supplied by a course or exercise must be a single filename when
+/// used in the store. Goal paths supplied explicitly on the CLI are separate.
+pub fn component(id: &str) -> Result<(), String> {
+    if id.trim().is_empty()
+        || id == "."
+        || id == ".."
+        || id.contains(['/', '\\'])
+        || id.chars().any(char::is_control)
+    {
+        return Err(format!("invalid name {id:?}: expected a single filename"));
+    }
+    Ok(())
 }
 
 /// Where fluency lives, given the goal file. Kept separate because the graph is
@@ -154,8 +171,20 @@ pub fn load_graph(path: &Path) -> Result<Graph, String> {
 /// Write atomically: a crash mid-write must not leave a goal file that no longer
 /// parses, because the learner state in it is not reconstructible.
 pub fn save_graph(path: &Path, graph: &Graph) -> Result<(), String> {
-    let text = serde_json::to_string_pretty(graph).map_err(|e| e.to_string())?;
-    write_atomic(path, &text)
+    // A course may carry study material alongside the graph. Interview and
+    // repair commands never own that material, so they must round-trip it.
+    let mut document = match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&bytes)
+            .map_err(|e| format!("{}: {e}", path.display()))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    if let serde_json::Value::Object(fields) =
+        serde_json::to_value(graph).map_err(|e| e.to_string())?
+    {
+        document.extend(fields);
+    }
+    save_json(path, &document)
 }
 
 pub fn load_fluencies(path: &Path) -> Result<Fluencies, String> {
@@ -168,14 +197,107 @@ pub fn load_fluencies(path: &Path) -> Result<Fluencies, String> {
 }
 
 pub fn save_fluencies(path: &Path, f: &Fluencies) -> Result<(), String> {
-    let text = serde_json::to_string_pretty(f).map_err(|e| e.to_string())?;
+    save_json(path, f)
+}
+
+pub fn save_json(path: &Path, value: &impl serde::Serialize) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
     write_atomic(path, &text)
 }
 
-fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, text).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
+/// Lock a stable sibling, not the inode that atomic replacement will remove.
+/// Hold the returned file across the whole read-modify-write operation.
+pub fn lock(path: &Path) -> Result<File, String> {
+    let name = path
+        .file_name()
+        .ok_or("missing file name")?
+        .to_string_lossy();
+    let guard = path.with_file_name(format!(".{name}.lock"));
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .mode(0o600)
+        .open(&guard)
+        .map_err(|e| format!("{}: {e}", guard.display()))?;
+    file.lock()
+        .map_err(|e| format!("{}: {e}", guard.display()))?;
+    Ok(file)
+}
+
+pub fn nonce() -> Result<String, String> {
+    let mut bytes = [0; 16];
+    File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut bytes))
+        .map_err(|e| format!("cannot read random bytes: {e}"))?;
+    Ok(crate::digest::hex(&bytes))
+}
+
+pub fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
+    write_with_mode(path, text, 0o600)
+}
+
+/// Keep scripts runnable after an in-browser edit. New files and stored
+/// progress stay private, with no group, other or special permissions.
+pub(crate) fn write_workspace(path: &Path, text: &str) -> Result<(), String> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return write_atomic(path, text),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    if !meta.is_file() {
+        return Err(format!(
+            "{}: expected a regular starter file",
+            path.display()
+        ));
+    }
+    let executable = meta.permissions().mode() & 0o111 != 0;
+    write_with_mode(path, text, if executable { 0o700 } else { 0o600 })
+}
+
+fn write_with_mode(path: &Path, text: &str, mode: u32) -> Result<(), String> {
+    let tmp = path.with_file_name(format!(".benkyou-{}.tmp", nonce()?));
+    let mut file = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(mode)
+        .open(&tmp)
+        .map_err(|e| format!("{}: {e}", tmp.display()))?;
+    let result = file
+        .write_all(text.as_bytes())
+        .and_then(|_| file.sync_all())
+        .and_then(|_| fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result.map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Each operation owns exactly one fresh, private tree. Nothing pre-existing
+/// under the supplied parent is ever swept.
+#[derive(Debug)]
+pub struct Scratch(PathBuf);
+
+impl Scratch {
+    pub fn new(parent: &Path) -> Result<Self, String> {
+        let path = parent.join(format!("benkyou-{}", nonce()?));
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&path)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(Self(path))
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
 }
 
 /// Whole days since the Unix epoch. The procedural scheduler works in days, because
@@ -203,6 +325,24 @@ mod tests {
 
     fn os(s: &str) -> &OsStr {
         OsStr::new(s)
+    }
+
+    #[test]
+    fn workspace_edits_keep_scripts_executable_and_reject_links() {
+        let dir = Scratch::new(&std::env::temp_dir()).unwrap();
+        let script = dir.path().join("start");
+        let link = dir.path().join("shortcut");
+        fs::write(&script, "echo old").unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        write_workspace(&script, "echo new").unwrap();
+        assert_eq!(
+            fs::metadata(&script).unwrap().permissions().mode() & 0o7777,
+            0o700
+        );
+        std::os::unix::fs::symlink(&script, &link).unwrap();
+        assert!(write_workspace(&link, "echo unexpected").is_err());
+        assert!(link.is_symlink());
+        assert_eq!(fs::read_to_string(&script).unwrap(), "echo new");
     }
 
     #[test]

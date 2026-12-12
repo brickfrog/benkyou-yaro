@@ -62,6 +62,7 @@ fn attestation() -> Attestation {
     Attestation {
         solution_passes: true,
         empty_fails: true,
+        rejection: None,
         known_bad_caught: vec!["wrong".into()],
         validated_at: "2026-08-08T00:00:00Z".into(),
         digest: String::new(),

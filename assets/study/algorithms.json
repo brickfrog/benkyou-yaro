@@ -1,0 +1,173 @@
+{
+  "goal": {
+    "id": "algorithms",
+    "target": "Index pairs in Python",
+    "budget_hours": 1
+  },
+  "description": "Practice a dictionary invariant, solve two original array problems and defend your choices.",
+  "nodes": [
+    {
+      "id": "trace",
+      "title": "Remember the earliest index",
+      "kind": "concept",
+      "probe": "When scanning a list, what information belongs in the dictionary at the start of step j?",
+      "goals": [
+        "Reason about which indices are available."
+      ],
+      "cost_minutes": 4,
+      "relevance": 1,
+      "provenance": "user",
+      "gradable": false
+    },
+    {
+      "id": "find_pair",
+      "title": "Find a pair",
+      "kind": "skill",
+      "probe": "Find two distinct indices with a specified sum.",
+      "goals": [
+        "Preserve the smallest valid indices without changing the input."
+      ],
+      "cost_minutes": 10,
+      "relevance": 1,
+      "provenance": "user",
+      "gradable": true
+    },
+    {
+      "id": "explain",
+      "title": "Defend the invariant",
+      "kind": "skill",
+      "probe": "Explain why your scan cannot pair an element with itself.",
+      "goals": [
+        "Explain correctness and average time and space."
+      ],
+      "cost_minutes": 10,
+      "relevance": 1,
+      "provenance": "user",
+      "gradable": false
+    },
+    {
+      "id": "longest_gap",
+      "title": "Transfer to repeated readings",
+      "kind": "skill",
+      "probe": "Find the widest separation between matching readings.",
+      "goals": [
+        "Identify which occurrence of a reading to retain."
+      ],
+      "cost_minutes": 10,
+      "relevance": 1,
+      "provenance": "user",
+      "gradable": true
+    }
+  ],
+  "edges": [
+    {
+      "from": "trace",
+      "to": "find_pair",
+      "type": "requires",
+      "strength": 1,
+      "reason": "Track which elements came before the current one.",
+      "provenance": "user",
+      "confidence": 1
+    },
+    {
+      "from": "find_pair",
+      "to": "explain",
+      "type": "requires",
+      "strength": 1,
+      "reason": "Explain a concrete working implementation.",
+      "provenance": "user",
+      "confidence": 1
+    },
+    {
+      "from": "find_pair",
+      "to": "longest_gap",
+      "type": "requires",
+      "strength": 1,
+      "reason": "Apply the idea of keeping an earliest index in a different problem.",
+      "provenance": "user",
+      "confidence": 1
+    }
+  ],
+  "items": [
+    {
+      "id": "trace-example",
+      "node": "trace",
+      "kind": "lesson",
+      "prompt": "Decide what the dictionary remembers",
+      "body": "Suppose the first three readings are [8, 4, 8]. Build a dictionary from each number to its earliest index. Indexing starts at 0.\n\nAfter 8     {8: 0}\nAfter 4     {8: 0, 4: 1}\nAfter 8     {8: 0, 4: 1}\n\nWhen 8 appears again, the earlier index is still the useful one. In Python, first.setdefault(value, index) inserts an entry only if its key is absent.",
+      "seconds": 60
+    },
+    {
+      "id": "trace-map",
+      "node": "trace",
+      "kind": "choice",
+      "prompt": "After processing [6, 2, 6, 3], which dictionary maps each integer to its earliest index?",
+      "choices": [
+        "{6: 2, 2: 1, 3: 3}",
+        "{6: 0, 2: 1, 3: 3}",
+        "{0: 6, 1: 2, 2: 6, 3: 3}",
+        "{6: 1, 2: 2, 3: 4}"
+      ],
+      "answer": "{6: 0, 2: 1, 3: 3}",
+      "explanation": "The first 6 was at index 0. Writing first[value] = j on every step loses that earliest index."
+    },
+    {
+      "id": "complement",
+      "node": "trace",
+      "kind": "number",
+      "prompt": "Your target sum is 12. The current number is −3. Which value must you find among previous numbers?",
+      "value": 15,
+      "explanation": "12 − (−3) = 15. The complement may be larger than the target.",
+      "seconds": 35
+    },
+    {
+      "id": "order",
+      "node": "trace",
+      "kind": "sequence",
+      "prompt": "At a new array element, arrange the steps so a pair always uses two distinct indices.",
+      "parts": [
+        "Compute the needed partner",
+        "Look it up among earlier elements",
+        "Return a pair if found",
+        "Otherwise remember the current element"
+      ],
+      "separator": " → ",
+      "hint": "At lookup time, which indices should be in the dictionary?",
+      "explanation": "Checking before inserting makes it impossible for the current element to serve as its own partner.",
+      "seconds": 60
+    },
+    {
+      "id": "pair",
+      "node": "find_pair",
+      "kind": "code",
+      "exercise": "builtin:pair",
+      "prompt": "Find the first matching index pair",
+      "hint": "Use one left-to-right scan. Look for target − value before storing this index. Keep the earliest index for each distinct value.",
+      "explanation": "The first time a partner exists gives the smallest ending index. Keeping the earliest index for each value breaks ties. One pass takes O(n) time on average and O(n) space.",
+      "seconds": 480
+    },
+    {
+      "id": "why",
+      "node": "explain",
+      "kind": "self",
+      "prompt": "Walk through [5, 5] with target 10. Explain why your algorithm cannot reuse index 0, then give its average time and extra space costs.",
+      "rubric": [
+        "At the first lookup no index has been stored yet.",
+        "The second lookup sees index 0 and returns (0, 1).",
+        "You accounted for a single scan and up to n dictionary entries."
+      ],
+      "sample": "I look for a partner before storing each element. The first 5 has no earlier partner. The second 5 finds index 0. With average constant-time dictionary operations, the scan takes O(n) time and O(n) extra space.",
+      "seconds": 90
+    },
+    {
+      "id": "gap",
+      "node": "longest_gap",
+      "kind": "code",
+      "exercise": "builtin:gap",
+      "prompt": "A new setting for the same invariant",
+      "hint": "For a fixed right endpoint, which matching left endpoint gives the longest gap?",
+      "explanation": "Retain the first index of each value. At every step compare the current best gap with the distance to that first index. This takes O(n) time on average and O(n) extra space.",
+      "seconds": 420
+    }
+  ]
+}

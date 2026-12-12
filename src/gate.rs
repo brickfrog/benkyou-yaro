@@ -25,6 +25,7 @@ pub const SOLUTION: &str = "solution";
 /// One graded run: build a workspace, optionally solve it, then check it.
 pub struct Run {
     pub root: PathBuf,
+    submission: String,
     pub verdict: Verdict,
     pub check_stdout: String,
     pub check_stderr: String,
@@ -52,15 +53,29 @@ pub struct Run {
 ///
 /// A missing source directory is not an error: an exercise may have no `setup/`.
 pub(crate) fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
+    if from.is_symlink() || to.is_symlink() {
+        return Err(format!(
+            "{} -> {}: symbolic link in directory copy",
+            from.display(),
+            to.display()
+        ));
+    }
     fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
     let entries = match fs::read_dir(from) {
         Ok(e) => e,
-        Err(_) => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("{}: {e}", from.display())),
     };
     for entry in entries {
         let entry = entry.map_err(|e| format!("{}: {e}", from.display()))?;
         let src = entry.path();
         let dst = to.join(entry.file_name());
+        if dst.is_symlink() {
+            return Err(format!(
+                "{}: symbolic link in copy destination",
+                dst.display()
+            ));
+        }
         // Not `entry.metadata()`: that follows links, and a link has to be seen to be
         // refused.
         let meta = fs::symlink_metadata(&src).map_err(|e| format!("{}: {e}", src.display()))?;
@@ -112,6 +127,9 @@ pub fn safe_join(root: &Path, rel: &str) -> Result<PathBuf, String> {
     if p.is_absolute() {
         return Err(format!("{rel}: absolute paths are not writable here"));
     }
+    if root.is_symlink() {
+        return Err(format!("{rel}: refusing to write through a symlink"));
+    }
     let mut out = root.to_path_buf();
     for part in p.components() {
         match part {
@@ -119,11 +137,31 @@ pub fn safe_join(root: &Path, rel: &str) -> Result<PathBuf, String> {
             std::path::Component::CurDir => {}
             _ => return Err(format!("{rel}: path must stay inside the workspace")),
         }
+        if out.is_symlink() {
+            return Err(format!("{rel}: refusing to write through a symlink"));
+        }
     }
-    if out.is_symlink() {
-        return Err(format!("{rel}: refusing to write through a symlink"));
+    if out == root {
+        return Err(format!("{rel}: expected a file path"));
     }
     Ok(out)
+}
+
+/// Reward files are a small JSON object. Reject links, special files and
+/// oversized output before reading anything outside the job.
+pub(crate) fn read_reward(out: &Path, rel: &str) -> Result<Option<String>, String> {
+    let path = safe_join(out, rel)?;
+    let meta = match fs::symlink_metadata(&path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    if !meta.is_file() || meta.len() > 1_048_576 {
+        return Err(format!("{rel}: expected a regular reward file up to 1 MiB"));
+    }
+    fs::read_to_string(&path)
+        .map(Some)
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// What is put in the workspace before the grader runs.
@@ -200,6 +238,7 @@ pub fn run_once(
             if !applied.succeeded() {
                 return Ok(Run {
                     root: root.to_path_buf(),
+                    submission: String::new(),
                     verdict: Verdict::CheckBroken(format!(
                         "reference solution did not run: exit {:?}: {}",
                         applied.exit_code,
@@ -216,6 +255,7 @@ pub fn run_once(
         }
     }
 
+    let submission = crate::digest::workspace(&work)?;
     let outcome = backend.run(
         &Job::new(
             root,
@@ -231,8 +271,7 @@ pub fn run_once(
         .with_deps(deps),
     )?;
 
-    let reward_path = out.join(&task.verify.reward);
-    let reward_text = fs::read_to_string(&reward_path).ok();
+    let reward_text = read_reward(&out, &task.verify.reward)?;
 
     let verdict = exercise::grade(
         &task.verify,
@@ -242,6 +281,7 @@ pub fn run_once(
     );
 
     Ok(Run {
+        submission,
         root: root.to_path_buf(),
         verdict,
         check_stdout: outcome.stdout,
@@ -250,6 +290,8 @@ pub fn run_once(
 }
 
 pub struct GateReport {
+    _scratch: crate::store::Scratch,
+    pub attestation: exercise::Gate,
     pub outcome: GateOutcome,
     pub solution: Run,
     pub empty: Run,
@@ -260,6 +302,60 @@ pub struct GateReport {
 }
 
 impl GateReport {
+    /// Store both directions of a revalidation. A rejection can extend an
+    /// existing bundle's history but must never create a new bundle.
+    pub fn persist(&self, dir: &Path) -> Result<serde_json::Value, String> {
+        let mut body = self.json();
+        let gate = &self.attestation;
+        if matches!(
+            self.outcome,
+            GateOutcome::Rejected(exercise::GateFailure::ContentChangedDuringGate { .. })
+        ) {
+            return Ok(body);
+        }
+        let bank = crate::bank::bank_dir();
+        let destination = bank
+            .as_ref()
+            .ok()
+            .and_then(|b| crate::bank::item_dir(b, &gate.digest).ok());
+        let is_bundle = destination
+            .as_ref()
+            .and_then(|d| d.canonicalize().ok())
+            .is_some_and(|d| dir.canonicalize().ok().as_ref() == Some(&d));
+        let _lock = if let Ok(root) = &bank {
+            let _ = fs::create_dir_all(root);
+            if root.is_dir() {
+                Some(crate::store::lock(&root.join(&gate.digest))?)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if crate::digest::exercise_digest(dir)? != gate.digest {
+            return Err("content changed before the gate could be saved".into());
+        }
+        if !is_bundle {
+            exercise::write_gate(dir, gate)?;
+        }
+        if !gate.holds()
+            && !destination
+                .as_ref()
+                .is_some_and(|d| d.join("meta.json").is_file())
+        {
+            return Ok(body);
+        }
+        let task = exercise::load(dir)?;
+        match bank.and_then(|b| crate::bank::deposit(&b, dir, &gate.digest, &task, gate)) {
+            Ok(path) => body["banked"] = serde_json::json!({"digest": gate.digest, "path": path}),
+            Err(e) if is_bundle || !gate.holds() => {
+                return Err(format!("could not record revalidation: {e}"))
+            }
+            Err(e) => body["bank_failed"] = e.into(),
+        }
+        Ok(body)
+    }
+
     /// The report body the `gate` command prints.
     ///
     /// `warnings` is omitted entirely rather than emitted empty, so an exercise with
@@ -334,8 +430,17 @@ pub fn run_gate(
     at: &str,
     backend: &Backend,
 ) -> Result<GateReport, String> {
+    let guard = crate::store::Scratch::new(scratch)?;
+    let scratch = guard.path();
+    let source = exercise_dir.canonicalize().map_err(|e| e.to_string())?;
+    if scratch
+        .canonicalize()
+        .map_err(|e| e.to_string())?
+        .starts_with(source)
+    {
+        return Err("choose a scratch directory outside the exercise".into());
+    }
     let frozen = scratch.join("gate-frozen");
-    let _ = fs::remove_dir_all(&frozen);
     copy_dir(exercise_dir, &frozen)?;
 
     // The claim the verdict is about: the bytes the two runs are going to execute,
@@ -353,8 +458,6 @@ pub fn run_gate(
 
     let solution_root = scratch.join("gate-solution");
     let empty_root = scratch.join("gate-empty");
-    let _ = fs::remove_dir_all(&solution_root);
-    let _ = fs::remove_dir_all(&empty_root);
     fs::create_dir_all(&solution_root).map_err(|e| e.to_string())?;
     fs::create_dir_all(&empty_root).map_err(|e| e.to_string())?;
 
@@ -373,9 +476,8 @@ pub fn run_gate(
     // files survive into the second, so a trap could spring on residue rather than on
     // the answer it was written to describe.
     let mut known_bad = Vec::new();
-    for candidate in &task.known_bad {
-        let root = scratch.join(format!("gate-bad-{}", candidate.id));
-        let _ = fs::remove_dir_all(&root);
+    for (index, candidate) in task.known_bad.iter().enumerate() {
+        let root = scratch.join(format!("gate-bad-{index}"));
         fs::create_dir_all(&root).map_err(|e| e.to_string())?;
         let run = run_once(&frozen, &task, &root, Apply::KnownBad(candidate), backend)?;
         known_bad.push((candidate.clone(), run));
@@ -386,7 +488,7 @@ pub fn run_gate(
     // gate was working, this verdict describes a tree that is no longer there. Neither
     // digest is trustworthy alone here; only their agreement is.
     let after = crate::digest::exercise_digest(exercise_dir)?;
-    let outcome = if before == after {
+    let mut outcome = if before == after {
         let verdicts: Vec<(&exercise::KnownBad, Verdict)> = known_bad
             .iter()
             .map(|(c, r)| (c, r.verdict.clone()))
@@ -407,7 +509,35 @@ pub fn run_gate(
         })
     };
 
+    if matches!(outcome, GateOutcome::Validated(_)) {
+        let mut seen = std::collections::BTreeSet::from([&empty.submission]);
+        for (candidate, run) in &known_bad {
+            if !seen.insert(&run.submission) {
+                outcome = GateOutcome::Rejected(exercise::GateFailure::InvalidCandidate {
+                    id: candidate.id.clone(),
+                    reason: "workspace is identical to the starter or another wrong answer".into(),
+                });
+                break;
+            }
+        }
+    }
+    let attestation = match &outcome {
+        GateOutcome::Validated(gate) => *gate.clone(),
+        GateOutcome::Rejected(reason) => exercise::Gate {
+            digest: before,
+            validated_at: at.to_string(),
+            runner: exercise::Runner::of(backend),
+            env: exercise::Env::current(),
+            solution_passes: solution.verdict.is_pass(),
+            empty_fails: matches!(empty.verdict, Verdict::Fail(_)),
+            known_bad_caught: Vec::new(),
+            rejection: Some(reason.clone()),
+            deps: resolved_deps,
+        },
+    };
     Ok(GateReport {
+        _scratch: guard,
+        attestation,
         outcome,
         solution,
         empty,
@@ -439,7 +569,7 @@ mod tests {
         put(
             dir.join("check/check.sh"),
             "mkdir -p out\n\
-             if [ -s work/answer.txt ]; then s=1; else s=0; fi\n\
+             if grep -qx done work/answer.txt; then s=1; else s=0; fi\n\
              printf '{\"correctness\": %s}' \"$s\" > out/reward.json\n",
         );
         let workspace = match run_cmd {
@@ -464,9 +594,9 @@ mod tests {
                  must_pass = [\"correctness\"]\n\
                  {workspace}\n\
                  [[known_bad]]\n\
-                 id = \"always_empty\"\n\
-                 trap = \"leaves the answer file empty\"\n\
-                 files.\"answer.txt\" = \"\"\n"
+                 id = \"writes_a_placeholder\"\n\
+                 trap = \"writes a placeholder\"\n\
+                 files.\"answer.txt\" = \"pending\"\n"
             ),
         );
         dir
@@ -477,6 +607,62 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("scratch");
         dir
+    }
+
+    #[test]
+    fn independent_gates_share_a_scratch_parent_and_preserve_existing_files() {
+        let parent = crate::store::Scratch::new(&std::env::temp_dir()).unwrap();
+        let root = parent.path();
+        put(root.join("gate-empty/keep"), "mine");
+        let dir = exercise("shared-scratch", None);
+        let gate = || run_gate(&dir, root, "t", &crate::run::Backend::UnsafeHost).unwrap();
+        let (first, second) = std::thread::scope(|s| {
+            let a = s.spawn(gate);
+            let b = s.spawn(gate);
+            (a.join().unwrap(), b.join().unwrap())
+        });
+        assert!(first.attestation.holds() && second.attestation.holds());
+        assert_ne!(first.empty.root, second.empty.root);
+        drop((first, second));
+        assert_eq!(
+            fs::read_to_string(root.join("gate-empty/keep")).unwrap(),
+            "mine"
+        );
+        assert_eq!(fs::read_dir(root).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn identical_candidates_cannot_count_twice_or_repeat_the_starter() {
+        let dir = exercise("no-op", None);
+        let parent = crate::store::Scratch::new(&std::env::temp_dir()).unwrap();
+        let source = fs::read_to_string(dir.join("task.toml")).unwrap();
+        let duplicate = source.clone()
+            + "\n[[known_bad]]\nid='again'\ntrap='same'\nfiles.'answer.txt'='pending'\n";
+        for task in [source.replace("pending", ""), duplicate] {
+            fs::write(dir.join("task.toml"), task).unwrap();
+            let report =
+                run_gate(&dir, parent.path(), "t", &crate::run::Backend::UnsafeHost).unwrap();
+            assert!(matches!(
+                report.outcome,
+                GateOutcome::Rejected(exercise::GateFailure::InvalidCandidate { .. })
+            ));
+        }
+    }
+
+    #[test]
+    fn reward_and_digest_reject_links_and_invalid_paths() {
+        let parent = crate::store::Scratch::new(&std::env::temp_dir()).unwrap();
+        let dir = parent.path();
+        put(dir.join("other/score"), "{}");
+        std::os::unix::fs::symlink("other", dir.join("check")).unwrap();
+        for bad in ["", ".", "../score", "/score", "check/score"] {
+            assert!(read_reward(dir, bad).is_err());
+        }
+        assert!(crate::digest::exercise_digest(dir).is_err());
+        assert_eq!(
+            read_reward(dir, "other/score").unwrap().as_deref(),
+            Some("{}")
+        );
     }
 
     /// The whole point of the third run being advisory: the exercise is sound, only
@@ -546,6 +732,6 @@ mod tests {
             ],
             "the report grew or lost a field"
         );
-        assert_eq!(body["known_bad_verdicts"][0]["id"], "always_empty");
+        assert_eq!(body["known_bad_verdicts"][0]["id"], "writes_a_placeholder");
     }
 }

@@ -9,6 +9,7 @@ use std::net::TcpListener;
 use std::process::Command;
 
 use benkyou::anki::*;
+use serde_json::{json, Value};
 
 fn card(concept: &str, role: Role, front: &str, back: &str) -> Card {
     Card {
@@ -209,6 +210,20 @@ fn an_address_that_is_not_host_port_is_refused() {
 /// One AnkiConnect exchange: read a request, answer `result`, close. The client opens a
 /// connection per call, so this serves a fixed number of them and then stops.
 fn serve_fake_anki(listener: TcpListener, calls: usize) -> Vec<String> {
+    respond(listener, calls, |action, _| match action {
+        "version" => json!(6),
+        "modelNames" => json!([MODEL_BASIC, MODEL_CLOZE]),
+        "findNotes" => json!([]),
+        "addNote" => json!(1234),
+        _ => Value::Null,
+    })
+}
+
+fn respond(
+    listener: TcpListener,
+    calls: usize,
+    reply: impl Fn(&str, &Value) -> Value,
+) -> Vec<String> {
     let mut actions = Vec::new();
     for _ in 0..calls {
         let (mut sock, _) = listener.accept().expect("accept");
@@ -238,15 +253,7 @@ fn serve_fake_anki(listener: TcpListener, calls: usize) -> Vec<String> {
         .expect("request body was json");
         let action = body["action"].as_str().expect("action").to_string();
 
-        let result = match action.as_str() {
-            "version" => serde_json::json!(6),
-            // Both notetypes already exist, so nothing is created. This test is about
-            // where the traffic went.
-            "modelNames" => serde_json::json!([MODEL_BASIC, MODEL_CLOZE]),
-            "findNotes" => serde_json::json!([]),
-            "addNote" => serde_json::json!(1234),
-            _ => serde_json::Value::Null,
-        };
+        let result = reply(&action, &body["params"]);
         actions.push(action);
 
         let payload = serde_json::json!({ "result": result, "error": null }).to_string();
@@ -360,4 +367,76 @@ fn a_dry_run_refuses_an_address_the_push_would_refuse() {
     );
 
     std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn deck_identity_and_duplicate_roles_are_checked_before_writing() {
+    let a = card("frequency", Role::Definition, "Hz?", "Hertz");
+    let b = card("frequency", Role::Definition, "Common?", "Common");
+    assert_ne!(
+        a.to_note("Physics").fields["BenkyouGuid"],
+        b.to_note("Language").fields["BenkyouGuid"]
+    );
+    assert!(validate_cards(&[a, b], "One")
+        .unwrap_err()
+        .contains("duplicate"));
+}
+
+#[test]
+fn only_a_unique_note_wholly_in_the_named_deck_is_migrated() {
+    for (cases, requests) in [
+        ("valid", 5),
+        ("ambiguous", 2),
+        ("wrong deck", 4),
+        ("wrong id", 3),
+    ] {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let client = AnkiConnect::new(&listener.local_addr().unwrap().to_string()).unwrap();
+        let original = card("tempo", Role::Application, "A new front", "A new back");
+        let deck = "Benkyou::Music";
+        let scoped = scoped_guid(deck, "tempo", Role::Application);
+        let old = note_guid("tempo", Role::Application);
+        let server = std::thread::spawn(move || {
+            respond(listener, requests, |action, params| match action {
+                "createDeck" => json!(7),
+                "findNotes" => {
+                    let q = params["query"].as_str().unwrap();
+                    assert!(q.contains(&old) && q.contains(&scoped) && q.contains(deck));
+                    if cases == "ambiguous" {
+                        json!([16, 17])
+                    } else {
+                        json!([16])
+                    }
+                }
+                "notesInfo" => json!([{"noteId":16,"modelName":MODEL_BASIC,
+                "fields":{"BenkyouGuid":{"value":if cases=="wrong id" {"other"} else {&old}}},
+                "cards":[40,41]}]),
+                "cardsInfo" => json!([{"cardId":40,"note":16,"deckName":deck},
+                {"cardId":41,"note":16,"deckName": if cases=="wrong deck" {"Another"} else {deck}}]),
+                "updateNoteFields" => {
+                    assert_eq!(params["note"]["id"], 16);
+                    assert_eq!(params["note"]["fields"]["BenkyouGuid"], scoped);
+                    assert_eq!(params["note"]["fields"]["Front"], "A new front");
+                    Value::Null
+                }
+                _ => panic!("unexpected request {action}"),
+            })
+        });
+        let report = client.push(&[original], deck).unwrap();
+        assert!(report.added.is_empty());
+        assert_eq!(
+            report.updated.len(),
+            usize::from(cases == "valid"),
+            "{cases}: {report:?}"
+        );
+        assert_eq!(report.failed.len(), usize::from(cases != "valid"));
+        assert_eq!(
+            server
+                .join()
+                .unwrap()
+                .iter()
+                .any(|a| a == "updateNoteFields"),
+            cases == "valid"
+        );
+    }
 }

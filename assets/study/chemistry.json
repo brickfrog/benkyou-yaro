@@ -1,0 +1,229 @@
+{
+  "goal": {
+    "id": "chemistry",
+    "target": "From moles to mass",
+    "budget_hours": 1
+  },
+  "description": "Follow the units through a worked example, calculate both ways and explain a mistake.",
+  "nodes": [
+    {
+      "id": "amount",
+      "title": "Amount and molar mass",
+      "kind": "concept",
+      "probe": "What quantity does g/mol measure?",
+      "goals": [
+        "Distinguish mass from amount."
+      ],
+      "cost_minutes": 4,
+      "relevance": 1,
+      "provenance": "user",
+      "gradable": false
+    },
+    {
+      "id": "to-mass",
+      "title": "From amount to mass",
+      "kind": "concept",
+      "probe": "Use a molar mass to find the mass of a sample.",
+      "goals": [
+        "Cancel mol to leave g."
+      ],
+      "cost_minutes": 4,
+      "relevance": 1,
+      "provenance": "user",
+      "gradable": false
+    },
+    {
+      "id": "to-moles",
+      "title": "From mass to amount",
+      "kind": "concept",
+      "probe": "Convert a measured mass into moles.",
+      "goals": [
+        "Choose the reciprocal factor to cancel g."
+      ],
+      "cost_minutes": 4,
+      "relevance": 1,
+      "provenance": "user",
+      "gradable": false
+    },
+    {
+      "id": "explain",
+      "title": "Explain a conversion",
+      "kind": "skill",
+      "probe": "Correct a classmate’s conversion by tracking units.",
+      "goals": [
+        "Name the operation and show which units cancel."
+      ],
+      "cost_minutes": 10,
+      "relevance": 1,
+      "provenance": "user",
+      "gradable": false
+    }
+  ],
+  "edges": [
+    {
+      "from": "amount",
+      "to": "to-mass",
+      "type": "requires",
+      "strength": 1,
+      "reason": "Use the meaning of grams per mole to choose the conversion factor.",
+      "provenance": "user",
+      "confidence": 1
+    },
+    {
+      "from": "amount",
+      "to": "to-moles",
+      "type": "requires",
+      "strength": 1,
+      "reason": "Use the definition to invert the conversion factor.",
+      "provenance": "user",
+      "confidence": 1
+    },
+    {
+      "from": "to-mass",
+      "to": "explain",
+      "type": "requires",
+      "strength": 1,
+      "reason": "Recognize what the forward conversion computes.",
+      "provenance": "user",
+      "confidence": 1
+    },
+    {
+      "from": "to-moles",
+      "to": "explain",
+      "type": "requires",
+      "strength": 1,
+      "reason": "Show why the reverse conversion is needed.",
+      "provenance": "user",
+      "confidence": 1
+    }
+  ],
+  "items": [
+    {
+      "id": "scale",
+      "node": "amount",
+      "kind": "lesson",
+      "prompt": "Read the unit as a sentence",
+      "body": "A mole (mol) is a unit of amount. Molar mass tells you how many grams correspond to one mole of a substance.\n\nFor these problems use rounded values. Water has a molar mass of 18.0 g/mol. That means one mole of water has a mass of 18.0 g. Half a mole has a mass of 9.0 g.",
+      "seconds": 60
+    },
+    {
+      "id": "meaning",
+      "node": "amount",
+      "kind": "choice",
+      "prompt": "A substance has a molar mass of 44.0 g/mol. What does that mean?",
+      "choices": [
+        "One gram contains 44.0 mol.",
+        "One mole has a mass of 44.0 g.",
+        "Every sample has a mass of 44.0 g.",
+        "One molecule has a mass of 44.0 g."
+      ],
+      "answer": "One mole has a mass of 44.0 g.",
+      "hint": "Read the slash in g/mol as “per”.",
+      "explanation": "The value describes grams per mole. Changing the size of the sample changes its mass, while the molar mass stays the same."
+    },
+    {
+      "id": "units",
+      "node": "amount",
+      "kind": "recall",
+      "prompt": "Write the unit for grams per mole using a slash. Use the standard symbols for gram and mole.",
+      "answers": [
+        "g/mol",
+        "g / mol",
+        "g /mol",
+        "g/ mol"
+      ],
+      "case_sensitive": true,
+      "explanation": "g/mol expresses grams for each mole of a substance."
+    },
+    {
+      "id": "mass-example",
+      "node": "to-mass",
+      "kind": "lesson",
+      "prompt": "A worked conversion",
+      "body": "Find the mass of 0.250 mol of water. Use 18.0 g/mol.\n\nStart with what you know. Multiply by a factor with mol on the bottom.\n\n0.250 mol × (18.0 g / 1 mol) = 4.50 g\n\nThe mol units cancel. A quarter of a mole should have a quarter of the mass of one mole.",
+      "seconds": 60
+    },
+    {
+      "id": "co2",
+      "node": "to-mass",
+      "kind": "number",
+      "prompt": "What is the mass of 0.750 mol of CO₂? Use 44.0 g/mol. Give your answer in grams.",
+      "value": 33,
+      "tolerance": 0.05,
+      "unit": "g",
+      "hint": "Choose the operation that leaves grams. What is three quarters of 44?",
+      "explanation": "0.750 mol × 44.0 g/mol = 33.0 g. The starting amount is less than one mole, so the result should be less than 44.0 g.",
+      "seconds": 75
+    },
+    {
+      "id": "water-more",
+      "node": "to-mass",
+      "kind": "number",
+      "prompt": "You have 1.25 mol of water. Use 18.0 g/mol. What is the mass in grams?",
+      "value": 22.5,
+      "unit": "g",
+      "tolerance": 0.05,
+      "explanation": "1.25 × 18.0 = 22.5. The factor of 1.25 gives a mass 25% greater than the mass of one mole.",
+      "seconds": 70
+    },
+    {
+      "id": "reverse",
+      "node": "to-moles",
+      "kind": "lesson",
+      "prompt": "Turn the conversion around",
+      "body": "Start with 36.0 g of water. This time the grams must cancel.\n\n36.0 g × (1 mol / 18.0 g) = 2.00 mol\n\nFlipping the factor means dividing the mass by the molar mass. Check by converting the result back to grams.",
+      "seconds": 45
+    },
+    {
+      "id": "reverse-co2",
+      "node": "to-moles",
+      "kind": "number",
+      "prompt": "How many moles are in 11.0 g of CO₂? Use 44.0 g/mol.",
+      "value": 0.25,
+      "unit": "mol",
+      "tolerance": 0.0005,
+      "hint": "One mole would weigh 44 g. Your sample weighs one quarter of that.",
+      "explanation": "11.0 g ÷ 44.0 g/mol = 0.250 mol. Multiplying by 44.0 g/mol takes you back to 11.0 g.",
+      "seconds": 75
+    },
+    {
+      "id": "choose-factor",
+      "node": "to-moles",
+      "kind": "choice",
+      "prompt": "A sample has mass 58.5 g and molar mass 58.5 g/mol. Which factor converts its mass to moles?",
+      "choices": [
+        "58.5 g / 1 mol",
+        "1 mol / 58.5 g",
+        "58.5 mol / 1 g",
+        "1 g / 58.5 mol"
+      ],
+      "answer": "1 mol / 58.5 g",
+      "explanation": "You have grams. They cancel against grams in the denominator, leaving one mole."
+    },
+    {
+      "id": "error",
+      "node": "explain",
+      "kind": "self",
+      "prompt": "A classmate calculated 9.0 g × 18.0 g/mol = 162 mol of water. Explain what went wrong, then show the correct setup.",
+      "rubric": [
+        "You caught that multiplying would give g²/mol.",
+        "You inverted the factor to cancel grams.",
+        "You obtained 0.50 mol and checked that the result is less than one mole."
+      ],
+      "sample": "Multiplying grams by grams per mole gives g²/mol. Instead use 9.0 g × (1 mol / 18.0 g) = 0.50 mol. The sample is half the mass of one mole.",
+      "hint": "Write the units next to both factors before doing arithmetic.",
+      "seconds": 100
+    },
+    {
+      "id": "transfer",
+      "node": "explain",
+      "kind": "number",
+      "prompt": "A sample has 2.40 mol and weighs 76.8 g. Find its molar mass in g/mol.",
+      "unit": "g/mol",
+      "value": 32,
+      "tolerance": 0.05,
+      "explanation": "The requested unit tells you what to divide. 76.8 g ÷ 2.40 mol = 32.0 g/mol.",
+      "seconds": 90
+    }
+  ]
+}

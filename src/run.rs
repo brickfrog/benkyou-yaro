@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 /// sees, which limits apply, how output is captured, or when a process tree is killed,
 /// changes. Every verdict on disk then describes a run that cannot happen. Not the crate
 /// version, so a release that touches only the graph keeps a library valid.
-pub const RUNNER_SEMANTICS: u32 = 1;
+pub const RUNNER_SEMANTICS: u32 = 2;
 
 /// Grace period for output already in flight once the command is done or killed.
 const DRAIN_GRACE: Duration = Duration::from_secs(2);
@@ -296,6 +296,7 @@ pub enum Backend {
     /// under the other.
     Container {
         cli: PathBuf,
+        user: (u32, u32),
         engine: &'static str,
         version: String,
         image: Image,
@@ -408,9 +409,11 @@ impl Backend {
         let script = format!("{}{}", job.limits.prelude(namespaced), job.script);
         let (mut cmd, kill) = match self {
             Backend::Sandbox { bwrap, .. } => (sandbox_command(bwrap, job, &script)?, Kill::Group),
-            Backend::Container { cli, image, .. } => {
+            Backend::Container {
+                cli, image, user, ..
+            } => {
                 let name = container_name();
-                let cmd = container_command(cli, image, job, &script, &name)?;
+                let cmd = container_command(cli, image, *user, job, &script, &name)?;
                 (
                     cmd,
                     Kill::Container {
@@ -716,6 +719,40 @@ pub fn runner_status(reference: Option<&str>, pull: bool) -> Result<RunnerStatus
     })
 }
 
+/// In a rootless user namespace guest 0 owns mounts created by the caller.
+/// Keep dropping all capabilities and verify this mapping with a real write.
+pub(crate) fn container_user(cli: &Path, engine: &str) -> Result<(u32, u32), String> {
+    let format = match engine {
+        "docker" => "{{json .SecurityOptions}}",
+        "podman" => "{{.Host.Security.Rootless}}",
+        _ => return Err(format!("unknown container engine {engine}")),
+    };
+    let out = engine_output(cli, &["info", "--format", format], CONTROL_SECS)?;
+    if !out.ok {
+        return Err(format!(
+            "could not read {engine} user mapping: {}",
+            out.why()
+        ));
+    }
+    let rootless = match engine {
+        "docker" => serde_json::from_str::<Option<Vec<String>>>(out.stdout.trim())
+            .map_err(|e| format!("docker security options: {e}"))?
+            .unwrap_or_default()
+            .iter()
+            .any(|option| option == "name=rootless"),
+        _ => out
+            .stdout
+            .trim()
+            .parse::<bool>()
+            .map_err(|e| format!("podman user mapping: {e}"))?,
+    };
+    if rootless {
+        Ok((0, 0))
+    } else {
+        uid_gid()
+    }
+}
+
 fn detect_container(reference: &str) -> Result<Backend, String> {
     let (engine, cli) = find_engine()?;
     let version = client_version(&cli)?;
@@ -725,6 +762,7 @@ fn detect_container(reference: &str) -> Result<Backend, String> {
     // reject a policy flag, an SELinux host can deny the bind mounts, a cgroup can lack
     // memory accounting. All of them otherwise fail in the middle of somebody's gate.
     let backend = Backend::Container {
+        user: container_user(&cli, engine)?,
         cli,
         engine,
         version,
@@ -831,26 +869,32 @@ fn absent_image(why: &str) -> bool {
 /// It goes through [`Backend::run`], so the prelude, deadline and mounts are the ones a gate
 /// gets. A cheaper probe passes on a machine where the first exercise fails.
 fn probe_container(backend: &Backend) -> Result<(), String> {
-    // Named per job, not per process: threads share a pid, so a pid-keyed directory let two
-    // concurrent detections delete each other's witness file.
-    let dir = std::env::temp_dir().join(format!("benkyou-probe-{}", container_name()));
-    let _ = fs::remove_dir_all(&dir);
+    use std::os::unix::fs::MetadataExt;
+    let scratch = crate::store::Scratch::new(&std::env::temp_dir())?;
+    let dir = scratch.path();
     let work = dir.join("work");
     fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
     fs::write(work.join("witness"), "witness").map_err(|e| format!("{}: {e}", work.display()))?;
 
     let job = Job::new(
-        &dir,
-        &[("work", Access::Read)],
+        dir,
+        &[("work", Access::Write)],
         "",
-        "cat work/witness > /dev/null && : > /tmp/probe && exit 7",
+        "cat work/witness > work/answer && : > /tmp/probe && exit 7",
         60,
     );
     let outcome = backend.run(&job);
-    let _ = fs::remove_dir_all(&dir);
-
     match outcome {
-        Ok(out) if out.exit_code == Some(7) => Ok(()),
+        Ok(out) if out.exit_code == Some(7) => {
+            let answer = work.join("answer");
+            let owner = fs::metadata(&answer)
+                .map_err(|e| format!("container workspace: {e}"))?
+                .uid();
+            if owner != uid_gid()?.0 || fs::read(&answer).ok().as_deref() != Some(b"witness") {
+                return Err("container writes must reach the workspace as the current user".into());
+            }
+            Ok(())
+        }
         Ok(out) => Err(format!(
             "{} could not run a job ({}). Is the engine running?",
             backend.profile(),
@@ -1180,8 +1224,7 @@ fn host_command(job: &Job, script: &str) -> Result<Command, String> {
 ///   is a directory the job cannot write.
 /// - The synthetic `/etc/passwd` and `/etc/group`: `--user 1000` names a uid the image does
 ///   not know, and a failing `getpwuid` breaks Python's `expanduser`.
-fn container_policy(limits: &Limits) -> Result<Vec<String>, String> {
-    let (uid, gid) = uid_gid()?;
+fn container_policy(limits: &Limits, (uid, gid): (u32, u32)) -> Result<Vec<String>, String> {
     let (passwd, group) = identity_files()?;
     let home = format!("{GUEST_ROOT}/{HOME_DIR}");
     let own = format!("uid={uid},gid={gid}");
@@ -1222,6 +1265,12 @@ fn container_policy(limits: &Limits) -> Result<Vec<String>, String> {
     a.extend([
         "--tmpfs".to_string(),
         format!("/tmp:rw,mode=1777,size={TMP_BYTES}"),
+    ]);
+    // Namespace root could otherwise enumerate the image's private home.
+    // Nobody needs it. The job has a separate, empty, writable HOME.
+    a.extend([
+        "--tmpfs".to_string(),
+        "/root:ro,mode=0000,size=4096".to_string(),
     ]);
     a.extend(identity_mounts(passwd, group)?);
     for (k, v) in ENV {
@@ -1270,12 +1319,13 @@ pub(crate) fn mount_source(path: &Path) -> Result<String, String> {
 fn container_command(
     cli: &Path,
     image: &Image,
+    user: (u32, u32),
     job: &Job,
     script: &str,
     name: &str,
 ) -> Result<Command, String> {
     let mut cmd = Command::new(cli);
-    cmd.args(container_policy(&job.limits)?);
+    cmd.args(container_policy(&job.limits, user)?);
     cmd.args(["--name", name]);
     cmd.args([
         "--label".to_string(),

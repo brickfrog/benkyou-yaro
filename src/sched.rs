@@ -1,12 +1,8 @@
 //! Scheduling the procedural track.
 //!
-//! Deliberately not an SRS. FSRS schedules an *item* for re-presentation, and an exercise
-//! is consumed by being solved — the second attempt tests recall of your own solution, not
-//! the skill. The unit that survives repetition is the concept, with a fresh item each
-//! time. The model here is mastery gating — taken from keybr, whose entire value
-//! proposition is adaptive practice and which contains no scheduler at all — plus
-//! coarse session-level spacing, which is the granularity
-//! the procedural-spacing literature actually supports. See DESIGN.md §5.
+//! A solved exercise calls for a fresh problem on the same concept.
+//! Short retrieval questions have their own intervals. The study planner
+//! interleaves both kinds of work using the same prerequisite evidence.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -36,6 +32,8 @@ pub struct Fluency {
     /// elapsed time; reduced only by a direct attempt that goes badly.
     #[serde(alias = "confidence")]
     pub mastery: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub history: Vec<crate::progress::Review>,
 }
 
 impl Default for Fluency {
@@ -45,6 +43,7 @@ impl Default for Fluency {
             last_practiced: None,
             attempts: 0,
             mastery: 0.0,
+            history: Vec::new(),
         }
     }
 }
@@ -73,7 +72,7 @@ pub struct SchedConfig {
     /// an `encompasses` edge.
     pub encompass_credit: f32,
     /// Score below which a direct attempt costs previously accumulated mastery.
-    /// The penalty is proportional rather than total - see [`apply_credit`].
+    /// The penalty is proportional to the shortfall.
     pub lapse_at: f32,
 }
 
@@ -102,6 +101,26 @@ pub type Fluencies = BTreeMap<NodeId, Fluency>;
 /// A non-positive or non-finite `review_after_days` means no concept is ever due on
 /// time alone, which is the honest reading of "spacing turned off".
 pub fn due_in(f: &Fluency, now_days: i64, cfg: &SchedConfig) -> i64 {
+    if let Some(last) = crate::progress::latest_attempt(f) {
+        if last.interval.is_some() {
+            let mut seen = std::collections::BTreeSet::new();
+            // Keep the latest date for each question. An answer on one
+            // prompt does not postpone a different prompt on the topic.
+            if let Some(due) = f
+                .history
+                .iter()
+                .rev()
+                .filter(|r| seen.insert(&r.item))
+                .filter_map(crate::progress::Review::due)
+                .min()
+            {
+                return due.saturating_sub(now_days);
+            }
+        }
+        if !last.independent() {
+            return 0;
+        }
+    }
     let Some(last_practiced) = f.last_practiced else {
         return 0;
     };
@@ -136,12 +155,8 @@ fn finite_nonnegative(value: f32) -> f32 {
     }
 }
 
-fn fluency_for(fluencies: &Fluencies, node: &str) -> Fluency {
-    fluencies.get(node).cloned().unwrap_or_default()
-}
-
-/// True when every `requires`-predecessor of `node` is *proven*: mastery at or above
-/// `cfg.target`, reached by at least one direct attempt. A node with no prerequisites
+/// True when each prerequisite has direct evidence or is knowledge already
+/// established in the interview. A node with no prerequisites
 /// is always unlocked. A node absent from the graph is never unlocked.
 ///
 /// Two properties this has to hold, both learned the hard way:
@@ -156,24 +171,11 @@ fn fluency_for(fluencies: &Fluencies, node: &str) -> Fluency {
 /// a node stays practisable (see [`practisable`]) rather than unlocking others on
 /// evidence nobody produced.
 pub fn is_unlocked(graph: &Graph, fluencies: &Fluencies, node: &str, cfg: &SchedConfig) -> bool {
-    if !graph.nodes.iter().any(|candidate| candidate.id == node) {
-        return false;
-    }
-
-    graph
-        .edges
-        .iter()
-        .filter(|edge| edge.ty == crate::graph::EdgeType::Requires && edge.to == node)
-        .all(|edge| {
-            graph
-                .nodes
-                .iter()
-                .any(|candidate| candidate.id == edge.from)
-                && {
-                    let f = fluency_for(fluencies, &edge.from);
-                    f.attempts > 0 && finite_nonnegative(f.mastery) >= cfg.target
-                }
-        })
+    graph.contains(node)
+        && graph
+            .requires_ancestors(node)
+            .iter()
+            .all(|id| crate::progress::satisfied(graph, fluencies, id, cfg))
 }
 
 /// Why a concept is in the session. Ordered: the reasons above come first, and the
@@ -199,7 +201,7 @@ pub fn reason(f: &Fluency, now_days: i64, cfg: &SchedConfig) -> Option<Reason> {
     if mastery < cfg.target {
         return Some(Reason::BelowTarget(thousandths));
     }
-    if f.attempts == 0 {
+    if !crate::progress::proven(f, cfg) {
         return Some(Reason::Unproven(thousandths));
     }
     if is_due(f, now_days, cfg) {
@@ -220,11 +222,19 @@ pub fn practisable(
     now_days: i64,
     cfg: &SchedConfig,
 ) -> Vec<NodeId> {
+    let ready = crate::progress::ready_with(graph, fluencies, cfg);
+    let locked = crate::progress::locked(graph, &ready);
     let mut result: Vec<_> = graph
         .nodes
         .iter()
-        .filter(|node| is_unlocked(graph, fluencies, &node.id, cfg))
-        .filter(|node| reason(&fluency_for(fluencies, &node.id), now_days, cfg).is_some())
+        .filter(|node| !locked.contains(node.id.as_str()))
+        .filter(|node| {
+            let f = fluencies.get(&node.id);
+            match f {
+                Some(f) if f.attempts > 0 => reason(f, now_days, cfg).is_some(),
+                _ => !ready.contains(&node.id),
+            }
+        })
         .map(|node| node.id.clone())
         .collect();
     result.sort();
@@ -234,7 +244,11 @@ pub fn practisable(
 
 /// The order a session works through concepts: by [`Reason`], then node id.
 fn urgency(fluencies: &Fluencies, node: &str, now_days: i64, cfg: &SchedConfig) -> Option<Reason> {
-    reason(&fluency_for(fluencies, node), now_days, cfg)
+    reason(
+        fluencies.get(node).unwrap_or(&Fluency::default()),
+        now_days,
+        cfg,
+    )
 }
 
 /// The most urgent practisable concept: what new practice material should be
@@ -334,8 +348,7 @@ pub fn compose_session(
 /// hops out. `attempts` is **not** incremented for encompassed nodes; they were not
 /// attempted, and until one of them is, that node cannot unlock anything.
 ///
-/// This is what lets one exercise settle a pile of cards instead of competing with
-/// them.
+/// This changes local fluency only. Anki manages its own review schedule.
 ///
 /// Each node is credited exactly once, at its **shortest** encompass-depth, even
 /// when the edges form a cycle or a node encompasses itself. The attempted node
@@ -414,9 +427,9 @@ fn apply_credit(
     cfg: &SchedConfig,
     attempted: bool,
 ) {
-    let previous = fluency_for(fluencies, node);
+    let entry = fluencies.entry(node.to_string()).or_default();
     let ceiling = finite_nonnegative(cfg.mastery_ceiling);
-    let banked = finite_nonnegative(previous.mastery);
+    let banked = finite_nonnegative(entry.mastery);
     let lapse_at = finite_nonnegative(cfg.lapse_at);
     let carried = if attempted && gain < lapse_at {
         // `lapse_at` of zero disables the rule rather than dividing by zero.
@@ -429,12 +442,11 @@ fn apply_credit(
         banked
     };
     let mastery = (carried + gain).clamp(0.0, ceiling);
-    let entry = fluencies.entry(node.to_string()).or_default();
     entry.mastery = finite_nonnegative(mastery);
     entry.last_practiced = Some(now_days);
     if attempted {
         entry.attempts = entry.attempts.saturating_add(1);
-        entry.best_score = finite_nonnegative(previous.best_score).max(gain);
+        entry.best_score = finite_nonnegative(entry.best_score).max(gain);
     } else if !entry.best_score.is_finite() || entry.best_score < 0.0 {
         entry.best_score = 0.0;
     }
@@ -519,6 +531,7 @@ mod tests {
             mastery,
             last_practiced,
             attempts: 1,
+            best_score: 1.0,
             ..Fluency::default()
         }
     }
@@ -740,6 +753,7 @@ mod tests {
                 last_practiced: Some(0),
                 attempts: 2,
                 mastery: 0.6,
+                ..Fluency::default()
             },
         )]);
 
@@ -768,6 +782,7 @@ mod tests {
                 last_practiced: Some(10),
                 attempts: 4,
                 mastery: config().mastery_ceiling,
+                ..Fluency::default()
             },
         )]);
         assert!(!practisable(&graph, &fluencies, 10, &config()).contains(&"skill".to_string()));

@@ -1,0 +1,45 @@
+schema_version = "1"
+
+[task]
+id = "indices-pair-01"
+concept_id = "find_pair"
+kind = "kata"
+guidance_level = "blank"
+generated_by = "benkyou"
+
+[limits]
+setup_secs = 10
+learner_secs = 15
+check_secs = 15
+
+[workspace]
+run_cmd = "python3 -B solution.py"
+
+[verify]
+cmd = "python3 -B -m check.cases"
+must_pass = ["correctness"]
+hidden = true
+
+[[known_bad]]
+id = "pairs_a_value_with_itself"
+trap = "Stores the current index before checking for a complement."
+files."solution.py" = """
+def pair_sum(values, target):
+    seen = {}
+    for j, x in enumerate(values):
+        seen[x] = j
+        if target - x in seen:
+            return seen[target - x], j
+"""
+
+[[known_bad]]
+id = "forgets_first_index"
+trap = "Overwrites the first occurrence when duplicates appear."
+files."solution.py" = """
+def pair_sum(values, target):
+    seen = {}
+    for j, x in enumerate(values):
+        if target - x in seen:
+            return seen[target - x], j
+        seen[x] = j
+"""

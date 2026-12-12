@@ -769,7 +769,7 @@ fn install_in_image(
     specs: &[String],
     staging: &Path,
 ) -> Result<(), String> {
-    let (uid, gid) = crate::run::uid_gid()?;
+    let (uid, gid) = crate::run::container_user(cli, engine)?;
     let script = format!(
         "python3 -m pip install --only-binary=:all: --no-input --no-cache-dir \
          --disable-pip-version-check --target /out {}",

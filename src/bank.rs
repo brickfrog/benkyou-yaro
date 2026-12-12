@@ -339,6 +339,8 @@ pub fn describe(bank: &Path, digest: &str, m: &Meta) -> Value {
         // needs it; a listing that grew with every re-gate would stop being a listing.
         "last_gate": seen.last().map(|a| serde_json::json!({
             "at": a.validated_at,
+            "passed": a.holds(),
+            "rejection": a.rejection,
             "benkyou": a.env.benkyou,
             "backend": a.runner.backend,
             "runner": a.runner.profile,

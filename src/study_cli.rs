@@ -1,0 +1,245 @@
+//! Arguments for the study room and its JSON counterpart.
+use super::{json, open_browser, runner_image};
+use benkyou::study::{self, Action, Course, Options, Request, Runner};
+use benkyou::{serve, store};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+const SETTINGS: &[&str] = &["--size", "--minutes", "--mode", "--image", "--topic"];
+const SWITCHES: &[&str] = &[
+    "--preview",
+    "--new",
+    "--continue",
+    "--skip",
+    "--hint",
+    "--reveal",
+    "--run",
+    "--submit",
+    "--retry",
+    "--finish",
+    "--star",
+    "--unstar",
+    "--container",
+    "--no-open",
+];
+
+#[derive(Default)]
+struct Args {
+    goal: Option<String>,
+    flags: BTreeMap<String, String>,
+}
+
+impl Args {
+    fn parse(cmd: &str, args: &[String]) -> Result<Self, String> {
+        let mut parsed = Self::default();
+        let mut it = args.iter();
+        while let Some(arg) = it.next() {
+            let name = arg.as_str();
+            if !arg.starts_with("--") {
+                if parsed.goal.replace(arg.clone()).is_some() {
+                    return Err(format!("{cmd}: expected a single goal"));
+                }
+                continue;
+            }
+            let valid = match cmd {
+                "add" => matches!(name, "--from" | "--pairs" | "--preview"),
+                "init" => matches!(name, "--sample" | "--from" | "--pairs" | "--title"),
+                "study" => {
+                    SETTINGS.contains(&name)
+                        || matches!(name, "--no-open" | "--port" | "--container")
+                }
+                "next" => {
+                    SETTINGS.contains(&name)
+                        || (SWITCHES.contains(&name) && !matches!(name, "--no-open" | "--preview"))
+                        || matches!(
+                            name,
+                            "--answer" | "--rate" | "--revision" | "--draft" | "--note"
+                        )
+                }
+                _ => false,
+            };
+            if !valid {
+                return Err(format!("{cmd}: unknown option {name}"));
+            }
+            let value = if SWITCHES.contains(&name) {
+                String::new()
+            } else {
+                it.next()
+                    .ok_or_else(|| format!("{cmd}: {name} needs a value"))?
+                    .clone()
+            };
+            if parsed.flags.insert(arg.clone(), value).is_some() {
+                return Err(format!("duplicate {name}"));
+            }
+        }
+        Ok(parsed)
+    }
+    fn has(&self, name: &str) -> bool {
+        self.flags.contains_key(name)
+    }
+    fn get(&self, name: &str) -> Option<String> {
+        self.flags.get(name).cloned()
+    }
+    fn goal(&self) -> Result<&str, String> {
+        self.goal
+            .as_deref()
+            .ok_or_else(|| "missing goal".to_string())
+    }
+    fn path(&self) -> Result<PathBuf, String> {
+        store::goal_path(self.goal()?)
+    }
+    fn options(&self) -> Result<Options, String> {
+        let mut opts = Options::default();
+        if let Some(m) = self.get("--minutes") {
+            opts.minutes = m
+                .parse()
+                .map_err(|_| "--minutes needs a positive integer")?;
+        }
+        if let Some(n) = self.get("--size") {
+            opts.size = n.parse().map_err(|_| "--size needs a positive integer")?;
+        }
+        if let Some(id) = self.get("--topic") {
+            opts.topic = Some(id);
+            opts.mode = study::Mode::Extra;
+        }
+        if let Some(m) = self.get("--mode") {
+            opts.mode = serde_json::from_value(m.into())
+                .map_err(|_| "--mode expects mix, review or extra")?;
+        }
+        opts.validate()?;
+        Ok(opts)
+    }
+    fn init(&self) -> Result<String, String> {
+        let name = self.goal()?;
+        let read = |file: &str| std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"));
+        let mut course = match (
+            self.get("--sample"),
+            self.get("--from"),
+            self.get("--pairs"),
+        ) {
+            (Some(sample), None, None) => study::sample(&sample)?,
+            (None, Some(file), None) => {
+                serde_json::from_str::<Course>(&read(&file)?).map_err(|e| format!("{file}: {e}"))?
+            }
+            (None, None, Some(file)) => Course::from_pairs(name, &read(&file)?)?,
+            _ => {
+                return Err(
+                    "init: choose one of --sample NAME, --from COURSE.json or --pairs FILE".into(),
+                )
+            }
+        };
+        if let Some(title) = self.get("--title") {
+            course.graph.goal.target = title;
+        }
+        course.graph.state = Default::default();
+        let path = course.create(name)?;
+        json(&serde_json::json!({"goal":name, "path":path, "study":study::overview(&path)?}))
+    }
+    fn request(&self) -> Result<Request, String> {
+        let mut choices = Vec::new();
+        for (flag, action) in [
+            ("--new", Action::New),
+            ("--continue", Action::Continue),
+            ("--skip", Action::Skip),
+            ("--hint", Action::Hint),
+            ("--reveal", Action::Reveal),
+            ("--run", Action::Run),
+            ("--submit", Action::Submit),
+            ("--retry", Action::Retry),
+            ("--finish", Action::Finish),
+        ] {
+            if self.has(flag) {
+                choices.push(action);
+            }
+        }
+        if let Some(answer) = self.get("--answer") {
+            choices.push(Action::Answer { answer });
+        }
+        if let Some(rating) = self.get("--rate") {
+            choices.push(Action::Rate {
+                rating: serde_json::from_value(rating.into())
+                    .map_err(|_| "--rate expects again, hard or good")?,
+            });
+        }
+        if choices.len() > 1 {
+            return Err("use one study action at a time".into());
+        }
+        let mut req = Request::new(choices.pop().unwrap_or(Action::Open));
+        req.revision = self.get("--revision");
+        req.options = self.options()?;
+        req.edits.draft = self.get("--draft");
+        req.edits.note = self.get("--note");
+        req.edits.starred = match (self.has("--star"), self.has("--unstar")) {
+            (true, true) => return Err("choose either --star or --unstar".into()),
+            (true, false) => Some(true),
+            (false, true) => Some(false),
+            _ => None,
+        };
+        if req.edits.draft.is_some() || req.edits.note.is_some() || req.edits.starred.is_some() {
+            if matches!(req.action, Action::Open) {
+                req.action = Action::Save;
+            }
+            if matches!(req.action, Action::New) {
+                return Err("start the session before saving edits".into());
+            }
+        }
+        Ok(req)
+    }
+}
+
+pub fn run(cmd: &str, args: &[String]) -> Result<String, String> {
+    let a = Args::parse(cmd, args)?;
+    let runner = Runner::new(
+        a.has("--container"),
+        a.get("--image").or_else(|| runner_image(&[])),
+    );
+    match cmd {
+        "add" => {
+            let load =
+                |name: &str| std::fs::read_to_string(name).map_err(|e| format!("{name}: {e}"));
+            let addition = match (a.get("--from"), a.get("--pairs")) {
+                (Some(file), None) => study::Addition::parse(&load(&file)?)?,
+                (None, Some(file)) => study::Addition::pairs(&load(&file)?)?,
+                _ => return Err("add: choose --from ITEMS.json or --pairs FILE".into()),
+            };
+            json(&addition.append(&a.path()?, a.has("--preview"))?)
+        }
+        "export" => json(&study::export(&a.path()?)?),
+        "init" => a.init(),
+        "next" => json(&study::act(&a.path()?, a.request()?, &runner)?),
+        "overview" => json(&study::overview(&a.path()?)?),
+        "notes" => json(&study::notebook(&a.path()?)?),
+        "topics" => json(&study::topics(&a.path()?)?),
+        "samples" => json(&study::samples()?),
+        "study" => {
+            let options = a.options()?;
+            let selected = a.goal.as_ref().map(|_| a.path()).transpose()?;
+            if options.topic.is_some() && selected.is_none() {
+                return Err("study: pass a goal when choosing --topic".into());
+            }
+            if let Some(path) = &selected {
+                if let Some(id) = &options.topic {
+                    study::check_focus(path, id)?;
+                } else {
+                    study::overview(path)?;
+                }
+            }
+            let port = a
+                .get("--port")
+                .map(|p| p.parse::<u16>())
+                .transpose()
+                .map_err(|_| "study: invalid port")?
+                .unwrap_or(0);
+            let server = serve::bind(port)?;
+            let url = format!("http://127.0.0.1:{}/?t={}", server.port(), server.token());
+            let app = study::web::App::new(selected, options, runner, server.shutdown_handle());
+            println!("{url}");
+            if !a.has("--no-open") {
+                open_browser(&url);
+            }
+            server.run(move |req| app.handle(req))?;
+            Ok(String::new())
+        }
+        _ => Err(format!("unknown study command {cmd}")),
+    }
+}
