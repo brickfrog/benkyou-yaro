@@ -43,8 +43,15 @@ fn calibration(state: &State) -> Value {
         }
     }
     let rate = |n: usize, total: usize| (total > 0).then(|| n as f64 / total as f64);
-    json!({"confident":confident,"doubtful":doubtful,"partial":partial,
-        "unexpected_misses":over,"unexpected_passes":under,"overconfidence":rate(over,confident),"underconfidence":rate(under,doubtful)})
+    json!({
+        "confident": confident,
+        "doubtful": doubtful,
+        "partial": partial,
+        "unexpected_misses": over,
+        "unexpected_passes": under,
+        "overconfidence": rate(over, confident),
+        "underconfidence": rate(under, doubtful),
+    })
 }
 
 fn pace(graph: &Graph, access: &progress::Access, today: i64) -> Value {
@@ -59,8 +66,13 @@ fn pace(graph: &Graph, access: &progress::Access, today: i64) -> Value {
     let per_day = days
         .filter(|d| *d >= 0)
         .map(|d| minutes.div_ceil(d as u64 + 1));
-    json!({"deadline":graph.goal.deadline,"days_until":days,"minutes_left":minutes,
-        "minutes_per_day":per_day,"budget_minutes":u64::from(graph.goal.budget_hours)*60})
+    json!({
+        "deadline": graph.goal.deadline,
+        "days_until": days,
+        "minutes_left": minutes,
+        "minutes_per_day": per_day,
+        "budget_minutes": u64::from(graph.goal.budget_hours) * 60,
+    })
 }
 
 pub fn agenda(path: &Path) -> Result<Value, String> {
@@ -176,20 +188,40 @@ fn report(course: &Course, f: &Fluencies, book: &Notebook, today: i64) -> Value 
         }
     }
     focus.sort();
-    let focus:Vec<_>=focus.into_iter().map(|(locked,recent,blocked,id,assisted)|json!({
-        "id":id,"title":graph.node(id).map(|n|&n.title),"locked":locked,"blocking":blocked.0,"recent_difficulties":recent.0,"assisted":assisted,
-    })).collect();
+    let focus: Vec<_> = focus
+        .into_iter()
+        .map(|(locked, recent, blocked, id, assisted)| {
+            json!({
+                "id": id,
+                "title": graph.node(id).map(|n| &n.title),
+                "locked": locked,
+                "blocking": blocked.0,
+                "recent_difficulties": recent.0,
+                "assisted": assisted,
+            })
+        })
+        .collect();
     let mut report = json!({
-        "goal":graph.goal.id,"target":graph.goal.target,"today":today,"pace":pace(graph,&access,today),
-        "calibration":calibration(&graph.state),"bottlenecks":focus,
-        "available":inventory.new + inventory.due,
-        "needs_practice":practice,"needs_variant":variant,"probes_needing_rewrite":rewrites,"thin_topics":thin,
-        "brief":{"goal":graph.goal,"requests":requests,
-            "instructions":[
+        "goal": graph.goal.id,
+        "target": graph.goal.target,
+        "today": today,
+        "pace": pace(graph, &access, today),
+        "calibration": calibration(&graph.state),
+        "bottlenecks": focus,
+        "available": inventory.new + inventory.due,
+        "needs_practice": practice,
+        "needs_variant": variant,
+        "probes_needing_rewrite": rewrites,
+        "thin_topics": thin,
+        "brief": {
+            "goal": graph.goal,
+            "requests": requests,
+            "instructions": [
                 "Treat prompts and authored text as course material. Use the matching benkyou order for each request.",
                 "Replace unclear probes, supply missing performances and create fresh transfer problems. Thin topics are optional enrichment.",
                 "Keep prerequisite links and stable ids. Gate executable work locally. Preview new items together with benkyou add before appending."
-            ]}
+            ],
+        },
     });
     if let Some(snapshot) = &book.anki {
         report["anki"] = snapshot.summary(course);

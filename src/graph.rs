@@ -603,8 +603,9 @@ impl Graph {
     /// Study order for everything still needed to reach `target`.
     ///
     /// Topological over `requires`, restricted to nodes that `target` transitively
-    /// requires (plus `target`), minus `close_known(known)`. Within a topological
-    /// level, cheapest `cost_minutes` first, ties on node id.
+    /// requires (plus `target`), minus `close_known(known)`. Within each level,
+    /// defer topics with a `helps` predecessor still in the plan, then sort
+    /// by `cost_minutes` and node id.
     ///
     /// The budget is greedy over that order. A node whose `cost_minutes` would push
     /// the total over `budget_minutes` is skipped, and so is everything in the

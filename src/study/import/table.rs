@@ -1,5 +1,5 @@
 //! Quoted UTF-8 tables and the text subset of Anki note exports.
-//! See https://docs.ankiweb.net/manual/importing/text-files for file headers.
+//! See <https://docs.ankiweb.net/manual/importing/text-files> for file headers.
 use super::{cloze, Card, Notes, TextFormat};
 use std::collections::BTreeSet;
 use std::iter::Peekable;

@@ -24,6 +24,12 @@ its own interface, illustrations and starter material.
 | Ordering in Mandarin | Recall words, assemble sentences, then rehearse a café conversation against a rubric. |
 | From moles to mass | Follow a worked example, calculate in both directions, then explain a unit error. |
 | Index pairs in Python | Trace a dictionary, solve two array problems in an editor and explain your invariant. |
+| Library data lab | Query SQLite, debug Python, filter shell output and prepare a JSON file. Pick one task or tackle all four. |
+
+Already know some of the material? Choose **Placement check** on a linked
+starter. Mark familiar topics, try a few adaptive questions and see where to
+begin. A skill still needs a performance. You can leave and resume the
+assessment or go straight to practice.
 
 Only code activities need an [isolated runner](#running-code). Everything else
 works on its own. To put `benkyou` on your path, use `cargo install --path . --locked`.
@@ -31,9 +37,11 @@ The examples below use that shorter command.
 
 ### Bring your own subject
 
-Choose **New study set**. Paste one question and answer per line, use **Build a set**
-to mix activity types, or import a JSON course. The equivalent command-line path
-starts with a plain text file.
+Choose **New study set**. Paste questions, load a notes file or use **Build a
+set** to mix activities. The [text importer](docs/STUDY.md#bring-your-own-notes)
+previews pairs, CSV, TSV, Markdown Q&A, cloze notes and Anki text exports.
+Use **Import JSON** for linked courses. For a quick set in the terminal,
+start with a text file.
 
 ```sh
 cat > music.txt <<'EOF'
@@ -44,12 +52,23 @@ benkyou init music --pairs music.txt --title "Music theory"
 benkyou study music --minutes 15 --size 8
 ```
 
-Choose **Topics & progress** in the set's settings to see prerequisites, revisit
-activities from recent sessions or practice one topic. **Notebook** lets you
-search your notes and download a set's notes as text. **Export course** gives you a reusable
-copy with answer keys and blank progress. A course can include worked examples,
-short answers, choices, numeric tolerances and units, ordering problems, open
-responses with rubrics and executable challenges.
+Use the settings beside a set to keep it useful over time.
+
+- **Topics & progress** shows prerequisites and recent attempts. Practice one topic
+  or use **Mixed** for due reviews and new material. **Notebook** keeps your notes.
+- **Edit set** lets you correct prompts, rename a set and archive material.
+  Add a target date for **Course health** to estimate a daily pace. It also
+  shows difficult topics, placement predictions and missing practice.
+- **Export course** includes answer keys and starts the next learner with
+  blank progress. **Export with exercises** also packages attached programs,
+  hidden checks and solutions. [Importing a bundle](docs/STUDY.md#extending-and-sharing)
+  requires fresh local validation of every exercise.
+
+Short answers, choices, calculations, ordered sequences and rubric-based
+responses use local [FSRS-5 review dates](docs/STUDY.md#what-counts-as-progress).
+For automatic recall, try a [fluency drill](docs/STUDY.md#fluency-drills).
+For several distinct outcomes on one topic, use
+[checkpoints](docs/STUDY.md#multiple-objectives-on-one-topic).
 
 See [Writing a course and running a session](docs/STUDY.md) for the format, review
 rules, keyboard shortcuts, local storage and a complete terminal walkthrough.
@@ -72,11 +91,14 @@ benkyou overview cafe
 benkyou study cafe                # continue the same session in the browser
 ```
 
-**Plan more practice** on a recap creates a brief for a tutor. Inspect it, copy it
-or download it. Sharing is manual. For a particular topic, `order` gives a similar
-request with the prerequisite context and prompts already in the set.
+**Plan more practice** on a recap creates a brief for a tutor. For an entire
+course, **Course health → Download course brief** collects missing exercises,
+fresh variants, skipped probes and topics that could use more variety. Inspect
+the prompts before you share them. A specific `order` includes prerequisite
+context and existing material.
 
 ```sh
+benkyou agenda cafe
 benkyou order cafe --kind study --node drinks --count 3
 # Have the tutor write three activities to additions.json.
 benkyou add cafe --from additions.json --preview
@@ -96,12 +118,13 @@ It cannot complete that skill for you.
 | `goals`, `overview GOAL`, `topics GOAL`, `notes GOAL` | List goals, check the schedule, find a topic or read your notebook. |
 | `schema`, `schema --study` | Print a working graph or a complete course. |
 | `validate GOAL --preview` | Inspect repairs, cycles, inactive progress and reopened topics without rewriting the goal. |
+| `placement GOAL` | Inspect the adaptive probe and the current practice frontier. |
 | `seed GOAL --known a,b --unknown x` | Start an interview from stated background. |
 | `ask GOAL`, `record GOAL NODE pass` | Select a probe, then record `pass`, `partial`, `fail` or `skip`. |
 | `fringe GOAL`, `plan GOAL TARGET --budget-mins 90` | Inspect available topics or build a prerequisite-closed plan. |
 | `order GOAL --kind study` | Request activities for a topic. Other kinds are `exercise`, `cards` and `probe`. |
 | `study GOAL`, `next GOAL` | Run the actual session in a browser or step through it as JSON. |
-| `session GOAL --size 5` | Print the older concept-level practice plan. A single available concept can repeat here. |
+| `session GOAL --size 5` | Plan a fixed number of tutoring turns. Topics can repeat to fill the rotation. |
 
 Use `validate` without `--preview` to apply mechanical repairs. The graph
 repair policy prunes relevance below 0.3 and caps the graph at 150 topics.
@@ -110,11 +133,12 @@ would strand authored activities. Large independent sets made with `init`
 can be studied directly without a graph repair pass.
 In `goals`, practice totals include historical records. `inactive_records`
 counts records for topics no longer in the graph. `demonstrated` counts only
-current topics that meet their prerequisites.
+current topics that meet their prerequisites. `inventory` describes available work.
 
 ## Running code
 
-The Python starter needs Python 3 in the selected runtime. Benkyou prefers
+Both programming starters use Python 3 for checks. The data lab also uses
+Python's `sqlite3` module and a POSIX shell. Benkyou prefers
 a working Linux bubblewrap installation (`bwrap`). It can also use Docker
 or Podman with a locally available image. If using a container, first run
 
@@ -198,8 +222,9 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-The runner suites can skip missing runtimes. A release check requires both
-and the [browser tests](docs/STUDY.md#testing-the-interface).
+The runner suites can skip missing runtimes. CI requires both backends,
+the study integration tests under bubblewrap and the
+[Chromium workflows](docs/STUDY.md#testing-the-interface) with code enabled.
 
 ```sh
 BENKYOU_REQUIRE_SANDBOX=1 BENKYOU_REQUIRE_CONTAINER=1 cargo test --locked -- --nocapture

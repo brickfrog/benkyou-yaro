@@ -27,6 +27,13 @@ guidance or accumulating partial scores cannot prove a skill. Identical
 exercise submissions do not buy a longer interval. Retrieval questions keep
 individual due dates. Solved programs call for new variants.
 
+The learner can run the interview in **Placement check** or through a tutor
+using `seed`, `ask` and `record`. Both use the same evidence and stopping
+rule. `placement` reports the current frontier. **Course health** and
+`agenda` turn the evidence into a practice plan and a separate authoring
+brief. A target date can change the suggested session length without
+changing what counts as a pass.
+
 ---
 
 ## The thesis
@@ -46,23 +53,22 @@ is in the bridge between them.
 
 ## Three tracks
 
-| Track | Unit | Scheduler | Status |
-|---|---|---|---|
-| Declarative | fact / card | FSRS | v1 |
-| Procedural | graded task, minutes to an hour | mastery gating + interleaved sessions | v1 |
-| Tool fluency | keystroke, CLI flag, seconds | latency threshold, retire when fluent | later |
+| Track | Unit | Scheduler |
+|---|---|---|
+| Retrieval | One short question | Local FSRS-5, optionally Anki for recall cards |
+| Procedural | A task with a checkable result | Mastery gates and interleaved practice on different tasks |
+| Fluency | A correct, timed response | Recent accuracy and median latency, then retirement |
 
-**FSRS is used for cards and not for exercises**, and the reason is that the two tracks
-schedule different objects. FSRS schedules an *item* for re-presentation: it predicts the
-probability of recalling that item at time t. An exercise is consumed by being solved.
-Attempt it a second time and you are testing recall of your own solution, not the skill.
-The procedural unit that survives repetition is the *concept*, practised with a fresh item
-each time, so there is no item-level interval for FSRS to compute.
+The tracks schedule different objects. Repeating a question tests memory
+for that item. Repeating a solved program may test memory for a particular
+solution. To check whether a skill transfers, schedule the *concept* with
+a fresh problem. Keep partial scores, guidance and revisions visible.
 
-The input channel does not fit either. FSRS consumes `(rating ∈ {1,2,3,4}, delta_t)`. A
-graded attempt produces a mechanical correctness in 0.0-1.0 plus the assistance the
-learner leaned on. Compressing that into a four-point subjective recall scale invents
-information nobody measured.
+For automatic recall, the latency itself matters. A fluency drill retires
+when four of the last five attempts, including the latest, are independently
+correct and timed, and the median of the correct timings meets the target.
+An interruption invalidates the timing. The learner can reopen a drill with
+extra practice. A warm-up on the same topic cannot certify the timed task.
 
 Data density is a real but *secondary* problem, and it is worth stating correctly because
 an earlier draft of this document got it wrong. The optimizer does not need N reviews of
@@ -70,9 +76,6 @@ one item: parameters are fit across the whole review history of a preset, and An
 health check flags a pool under "a few hundred" reviews. At one exercise a day a
 procedural pool reaches that in about a year. That is an argument about when tuned
 parameters beat the defaults, not about whether the model fits the task.
-
-Separately, SM-2 and FSRS are both fit to binary recall of short verbal items at
-sub-ten-second latencies; no published work validates either on a twenty-minute task.
 
 What the evidence does support for skills is *session-level* spacing. Spruit et al. 2014
 (RCT, laparoscopic simulator) found 1×75min/week × 3 beat 3×75min in one day at
@@ -88,15 +91,19 @@ So the procedural scheduler is four numbers per concept and a sort. See §5.
 
 ---
 
-## 1. The graph is disposable; state is not
+## 1. Keep the graph revisable
 
 Every hand-authored public concept graph has died of curation cost: Metacademy (last
 substantive commit 2019, content repo self-declared deprecated, site down), Learney
 (company dissolved 2025-07-22), Orbit (dormant since 2024-10). The one living
 counterexample, Math Academy, spent a decade and a funded team on K-12 maths.
 
-Therefore: the graph is **per-goal, LLM-generated, regenerated in seconds, and thrown
-away**. It is a plain file in the repo. The only durable artifact is learner state.
+Each goal has its own graph. Authors can generate one with a tutor, write a
+course by hand, or import notes as independent topics. The graph lives in
+the course file alongside prompts, archived activities and the assessment.
+Stable topic and item ids let wording change without severing the links to
+reviews or notes. Reserve a new id for a different learning task. Back up
+the course and both learner files together.
 
 Expect roughly a quarter to a third of generated edges to be wrong — supervised
 prerequisite mining tops out near F1 0.74 in the literature and an LLM lands in the same
@@ -120,7 +127,8 @@ building its domain out of *problem types* rather than concepts; we copy that.
 - `encompasses` — mastery of the target grants practice credit for the source.
 
 `encompasses` carries indirect local practice credit. It cannot establish
-direct proof and has no effect on Anki scheduling. Anki owns card reviews.
+direct proof and has no effect on Anki scheduling. See section 4 for its limited
+effect on local review dates.
 
 ### File
 
@@ -136,6 +144,7 @@ One file per goal, plain and diffable:
     "kind": "fact | concept | skill | tool | context",
     "probe": "...",                       // the question that proves it. NOT a noun.
     "goals": ["...", "..."],              // specific learning objectives
+    "checkpoints": ["explain", "apply"],  // optional matching item ids
     "cost_minutes": 90,
     "relevance": 0.9,                     // to THIS goal; prune below threshold
     "provenance": "llm | user | job_desc"
@@ -150,19 +159,24 @@ One file per goal, plain and diffable:
     "provenance": "llm", "confidence": 0.8
   }],
 
-  "state": {                              // the only thing that is backed up
-    "known": ["..."],                     // downward-closed under `requires`
+  "items": [ /* lessons and activities, including explain and apply */ ],
+  "state": {
+    "known": ["..."],                     // closure on whole-topic prerequisites
     "unknown": ["..."],
     "belief": { "node_id": 0.35 },        // p(mastered) for unprobed nodes
-    "evidence": [{ "node": "...", "probe": "...", "verdict": "pass|partial|fail",
-                   "at": "...", "source": "interview|exercise" }]
+    "claims": [],                         // predictions before direct probes
+    "evidence": [{ "node": "...", "probe": "...", "verdict": "pass|partial|fail|skip",
+                   "at": "...", "source": "assess|declare" }]
   }
 }
 ```
 
-`needs_goals` is borrowed from Metacademy's `source_goals`: an edge can require *part*
-of a prerequisite rather than all of it. It is the correct fix for over-pruning and
-almost nobody implements it.
+`needs_goals` follows Metacademy's `source_goals`. With a checkpoint for each
+objective, a `requires` edge can select a subset by zero-based index. The
+latest independent result on each selected item counts, subject to the
+parent's own prerequisites. Without a mapping the whole prerequisite stands.
+The interview omits genuinely partial edges from its closure. A pass on a
+child that needs one objective cannot establish the rest of its parent.
 
 ### Invariants the core enforces
 
@@ -170,12 +184,13 @@ almost nobody implements it.
   rather than repairing them: nothing in an edge distinguishes a hallucinated
   prerequisite from a sound one, so cutting by `confidence` just deletes whichever
   correct edge was described most modestly
-- `known` is downward-closed under `requires` — marking a node known marks its
+- `known` is downward-closed under whole-topic `requires` — marking a node known marks its
   `requires`-ancestors known, and this closure is where the pruning leverage comes from
 - `outer_fringe(known) = { n ∉ known : every requires-pred ∈ known }`
 - `inner_fringe(known) = { n ∈ known : known \ {n} is still downward-closed }`
-- plan = topological order over `reachable(goal) \ closure(known)`, cheapest first within
-  a level, truncated at the hour budget
+- the graph plan visits prerequisites first. At a given level, unfinished
+  `helps` predecessors defer their beneficiaries. Cost and id break ties.
+  The hour budget limits the plan to an affordable set with its prerequisites.
 - everything removed is returned whole. The cycle rule above is the strict version —
   refuse and report — but the mechanical repairs do delete, in place, into a file with
   no backup. What makes that acceptable is that the report is a complete copy of what
@@ -244,9 +259,13 @@ Loop:
 Report the fringes, never the full state: inner fringe as a sanity check, outer fringe as
 the plan.
 
-**Self-report is a prior, never evidence.** Every entry in `known` must trace to a graded
-probe or to closure from one. People are wrong about what they know; that is the entire
-reason ALEKS exists. Log both so the overconfidence rate is visible after week one.
+**A prediction cannot establish knowledge.** Every entry in `known` must
+trace to a probe result or closure from one. Store claims separately, with
+the probe text and the position in the evidence history. For calibration,
+pair the most recent prediction with the next direct result on that probe.
+Course health reports unexpected misses and unexpected passes with their
+sample counts. A partial response is shown separately. A skipped question
+has no verdict on the learner. Browser placement is self-assessed.
 
 The two directions of self-report are therefore handled differently, and the asymmetry
 is deliberate. A claim of knowledge sets a strong belief and nothing more, which does
@@ -466,35 +485,46 @@ a learning decision rather than a lookup, and it is not made here.
 
 ---
 
-## 4. Cards
+## 4. Retrieval and optional Anki review
 
-Anki does one thing better than anything else: it is a durable, synced, mobile,
-FSRS-tuned queue. It gets to do exactly that and nothing more.
+Short study questions use [FSRS-5](https://github.com/open-spaced-repetition/awesome-fsrs/wiki/The-Algorithm#fsrs-5)
+locally. Each review stores the memory estimate, rating and due day.
+Default weights, a 90% retention target and UTC days give repeatable dates.
+Existing dates survive an upgrade. On the next grade an older interval
+supplies the initial stability. An early clean pass preserves the plan.
+A miss or assisted answer is due again immediately. A partial response
+cannot increase stability. The learner can distinguish a full answer from
+an effortless one on a self-assessed prompt.
 
-Its limits are structural rather than missing features. Answer time is capped at 60
-seconds *by default* and the cap is adjustable, so the honest objection is not that Anki
-cannot measure a long task — it is that duration is never an input to scheduling. FSRS
-consumes `(rating, delta_t)`; recorded seconds exist for the statistics screen and
-nothing else. Beyond that: grading is four self-report buttons with no channel for
-"passed 7 of 9 assertions"; the per-card side channel is under 100 bytes with keys of 8
-bytes or less; and there is no way to express "don't show B until A is mature". Anki has
-gather, sort and display-order controls, but none of them is a prerequisite gate.
-Ordering lives in our graph; Anki receives the result.
+An independent performance can postpone a nearby review on an encompassed
+topic. Only previously passed questions qualify. The allowance halves
+per hop, up to seven days total. Use the strongest allowance, never add
+bonuses together. Leave overdue work and the memory estimate alone. A
+successful synthesis gives a little breathing room without fabricating a
+grade on a question nobody asked.
 
-**Note GUIDs derive from the deck, concept id and card role.** Editing
-the wording of a card keeps its history. An old identifier can migrate
-in place only after an exact match and verification of the card decks.
+There are two ways to create Anki notes.
 
-The field sanitizer allows a small set of tags including `pre` and `code`.
-Attributes and unsupported markup are escaped.
+- The original card authoring path derives note GUIDs from deck, concept
+  id and card role. A legacy identifier can migrate after an exact match
+  and verification of the card decks.
+- `anki GOAL --push` exports study recall prompts with a stable identity
+  based on deck, goal and item id. Corrections can update the same note.
+  It leaves unrelated cards and the learner's local notebook alone.
+
+`--pull` records a private snapshot of matching cards using AnkiConnect.
+`--use-anki` also delegates review once the learner has answered the item
+independently here. A missing, inactive or changed card, or a fresh local
+miss, returns the item to local practice. `--local` discards the snapshot.
+These explicit operations let the study room work offline and preserve the
+learner's choice of queue. Anki review counts cannot satisfy prerequisites.
 
 ---
 
 ## 5. Scheduling the procedural track
 
-Not an SRS in the FSRS sense — nothing here schedules an *item* for re-presentation.
-The model is mastery gating, taken from keybr, a tool whose whole value proposition is
-adaptive practice and which contains no scheduler at all.
+The procedural track schedules fresh tasks through mastery gates. Its
+original inspiration was keybr's adaptive practice.
 
 The state per concept is four numbers: `{ best_score, last_practiced, attempts,
 mastery }`. The load-bearing distinction is between the last two:
@@ -525,11 +555,11 @@ verified against the shipped binary before being fixed:
 
 So the rules now:
 
-- **Admission is monotonic.** A node unlocks when every `requires`-predecessor has
-  undecayed `mastery ≥ target` *and* at least one direct attempt. Once open, it stays
-  open until a direct failure says otherwise. An `encompasses` edge is an assertion
-  about the graph, not a check that ran, so a node carried to target by credit alone
-  stays schedulable and unlocks nothing until someone sits down to it.
+- **Admission requires evidence.** Performance nodes need independent work.
+  Placement can establish knowledge until direct evidence takes over.
+  Mapped checkpoints can satisfy parts of a prerequisite. A direct lapse
+  can close a dependent topic. Elapsed time and indirect credit alone
+  cannot change admission.
 - **Time raises priority, never lowers evidence.** A concept past its interval becomes
   `DueForCheck`, most overdue first.
 - **The ceiling is not retirement.** `mastery_ceiling` caps how much evidence one
@@ -546,17 +576,16 @@ So the rules now:
   a verdict on the node that was attempted, and must never cost its neighbours what
   they earned.
 
-What to practise next is an ordered `Reason` — `BelowTarget`, then `Unproven`, then
-`DueForCheck` — rather than a scalar that happens to sort. Unfinished work outranks an
-unproven claim, which outranks a routine re-check. Stating the order as a policy is
-honest about the fact that these three are not commensurable quantities.
+`session` and automatic `order` selection rank topics for the tutor by
+`BelowTarget`, `Unproven`, `DueForCheck` and `NewMaterial`. This last case
+keeps unseen activities available even on a familiar topic. A fixed-size
+rotation can repeat a topic and separates appearances when possible.
 
-Session composition is interleaved across concepts, never blocked by topic — the
-guarantee being that no two adjacent entries share a concept whenever two or more are
-practisable. It has to degrade rather than fail when they do not: a session is always
-`session_size` entries, so with a single practisable concept it is that concept
-repeated. Interleaving is a property of the ordering, not a promise of variety the
-schedule cannot always keep.
+`study` and `next` choose individual activities after each answer. They
+can make room for new work during a review backlog, return to a miss and
+end early when nothing is left. Both planners use the same prerequisites
+and active review ownership. Archived questions, retired drills and cards
+delegated to Anki do not create work in the regular local queue.
 
 None of these constants are calibrated. `target`, `review_after_days`,
 `mastery_ceiling` and `lapse_at` are policy, chosen to be defensible rather than
@@ -569,10 +598,17 @@ rather than emergent — and the numbers are meant to be replaceable.
 ## 6. Shape of the tool
 
 A single Rust binary over plain JSON files, plus an optional tutor skill.
-The binary holds no API key and calls no model. The study room embeds its
-entire interface and listens on loopback. Explicit network operations include
-`warm`, `runner --pull` and AnkiConnect pushes. The older `serve` page can
-also fetch Monaco from a CDN.
+The binary holds no API key and calls no model. Both browser interfaces
+embed their assets, share keyboard editing commands and listen on loopback.
+Explicit network operations include `warm`, `runner --pull` and AnkiConnect
+commands. A course brief is a local download. The learner decides whether
+to send it to a tutor.
+
+An ordinary course export carries material and a blank assessment. A
+portable bundle also includes the exact exercise sources, solutions and
+checks. Import verifies each digest and runs the local exercise gate in a
+fresh workspace before admitting that material. Foreign validation results
+carry no authority.
 
 Each goal has a graph and material file, a sibling `.fluency.json` for
 direct attempts and indirect credit, and a `.session.json` for the active
@@ -822,10 +858,10 @@ first and only then collects the group.
 
 ### The browser runner
 
-`serve` puts an editor, a Run button and a Submit button on `127.0.0.1`. It exists
-because the editor-and-two-commands loop asks the learner to hold the workspace path in
-their head between `attempt` and `grade`, and because a queue of exercises has no
-representation at all outside a shell history.
+`serve` runs an explicit queue of directories or bank digests, useful for
+trying a problem or working through a hand-picked list. `study` is the
+resumable mixed session. It can combine lessons, retrieval, drills and
+graded programs on one goal. Both use the same offline editor shortcuts.
 
 **Execution stays in the process; the page is a view.** Run and Submit both go through
 the same `Runner` and the same grader the CLI uses. The tempting middle — WASM runs the
@@ -839,15 +875,11 @@ That also settles the confidentiality question, which is otherwise fatal. A page
 graded client-side would have to ship the grader to the client, and view-source defeats
 `hidden`. Grading in the process keeps hidden cases where they already were.
 
-The queue is the argument list: directories, or digests of banked exercises. The
-"nothing maps a concept to a directory" argument that used to sit here has expired —
-the bank records each bundle's `concept_id`, so the index exists. What is genuinely
-missing is a *selection policy*. Several exercises can serve one concept, and choosing
-between them is a learning decision, not a lookup: an exact repeat measures speed on a
-known route, a fresh one measures whether the skill transferred, and the right answer
-depends on which of those the session is for. Picking the least recently seen would be
-a policy invented at a call site, so until that decision is made deliberately the
-caller names what it wants.
+For `serve` the argument list determines order. In `study` the author
+attaches specific exercises to topics and the planner can request an
+unseen variant after success. A worked example or faded solution can lead
+to a less guided version. The course agenda collects missing variants for
+the whole set.
 
 Two locks, with opposite policies, because the failure modes are not symmetric. An
 execution takes the workspace lock with `try_lock` and *refuses* on contention: queueing
@@ -856,16 +888,11 @@ their answer. A save takes the same lock and *waits*: refusing would discard som
 they typed, and a save landing mid-`grade` yields an artifact that is half of one
 revision and half of another — a verdict nothing can reproduce.
 
-Each attempt appends `attempt.jsonl` beside the workspace: open, run, submit, next,
-done, with durations from a monotonic clock. The contrast with Anki is narrower than it
-is tempting to write. Anki *does* record answer seconds, and its 60-second cap is an
-adjustable default; what it does not do is let duration reach the scheduler, because
-FSRS consumes `(rating, delta_t)` and nothing else. The same rule holds here, by
-choice rather than by limitation: **recorded, never scheduled on.** What this log adds
-over `revlog` is structure — run and submit are separate events, with exit codes —
-not the mere fact of a timestamp. Wall-clock in a browser tab measures whether the tab
-was open; monotonic duration at least measures the process. Neither is evidence of
-mastery, and §5 already has its four numbers.
+`serve` appends `attempt.jsonl` beside the workspace. It records open,
+run, submit, next and done events with monotonic durations. Run and submit
+are separate events with exit codes. The duration of a programming task
+does not affect its grade. Only an explicit fluency drill uses response
+latency to decide retirement.
 
 There is no keystroke replay. The events are the ones with a meaning a person can read
 six months later; a keystroke stream is a recording of typing, not of learning.
@@ -963,7 +990,7 @@ interface, chosen per task — not more flags on the fence.
 
 ---
 
-## v1: one thin path, end to end
+## Original milestone
 
 Graph → prune → both kinds of practice, for a single goal, with one gradeable kind
 (`kata`) implemented.
@@ -980,12 +1007,10 @@ than a function.
 
 ### Deferred in the original proposal
 
-Graph editor. Graph visualizer — mermaid in the agent's output is sufficient; leading
-with the picture is how Learney ended up with a drawing and no engine. Shared or
-community content. Knowledge tracing — BKT and DKT need thousands of interactions per
-skill and n=1 is noise. FSRS over exercises. Lab or VM infrastructure. Multiple
-interface languages. Any scoring that sorts. The local web interface and
-exercise bank have since shipped.
+The local web interface, material editor, exercise bank and portable
+course bundles have since shipped. Full graph editing still uses JSON.
+A hosted content library, knowledge tracing, FSRS over programs, lab or
+VM infrastructure and interface localization remain outside this scope.
 
 The failure mode to watch for is spending the whole budget perfecting graph generation.
 It is fun, infinitely tunable, and the graph is scaffolding.

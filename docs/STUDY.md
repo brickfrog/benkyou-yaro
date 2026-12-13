@@ -519,9 +519,9 @@ used directly. Back up the following files together.
 
 | File | Contents |
 |---|---|
-| `NAME.json` | Material, graph and interview state. |
+| `NAME.json` | Material, graph, interview state, archived activities and reserved ids. |
 | `NAME.fluency.json` | Direct attempts, indirect credit and review dates. |
-| `NAME.session.json` | Current turn, draft, session results, history, stars and notes. |
+| `NAME.session.json` | Current turn, draft, results, history, stars, notes and optional Anki snapshot. |
 
 A hidden sibling lock serializes writers. File replacement is atomic. A
 pending grade in the session file is replayed on the next session access
@@ -542,11 +542,11 @@ Neither a notebook nor a study session is a place to store secrets.
 
 ## Testing the interface
 
-The browser test uses its own temporary learner directory. It exercises
-resume, input composition, a stale tab, autosave during slow requests,
-course creation and export, notebook search and download, recaps and the
-starter sessions. The code path also tests a new banked exercise with an
-empty workspace and the fixed-queue editor.
+The browser test uses a temporary learner directory. It covers placement,
+resume, composed input, stale tabs, delayed saves, editing, restore, drills,
+deadlines, notebook search, downloads, a simulated Anki handoff and all
+four starter sessions. The code path includes a new banked exercise with
+an empty workspace, a bundle transfer and the fixed-queue editor.
 A browser, Node and `playwright-core` are development-only dependencies.
 
 ```sh
