@@ -276,7 +276,8 @@ function renderSummary(s) {
     div(
       "summary-actions",
       (inv.due > 0 || inv.starred > 0) && begin(inv.due ? "Review now" : "Review starred", "review"),
-      inv.new > 0 && begin("Study more", "mix", inv.due > 0 || inv.starred > 0 ? "secondary" : "primary"),
+      inv.new > 0 &&
+        begin("Study more", "mix", inv.due > 0 || inv.starred > 0 ? "secondary" : "primary"),
       !inv.new && !inv.due && begin("Extra practice", "extra", inv.starred ? "secondary" : "primary"),
       button("link", "Back to library", () => leave(), "Back to library", icon("arrow", 16))
     )

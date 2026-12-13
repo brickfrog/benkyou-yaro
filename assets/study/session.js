@@ -22,7 +22,11 @@ function studyHeader(s, done) {
     ? null
     : div(
         "session-actions",
-        text("save-state", text("dot"), h("span", { id: "save-status", "aria-live": "polite" }, "Saved")),
+        text(
+          "save-state",
+          text("dot"),
+          h("span", { id: "save-status", "aria-live": "polite" }, "Saved")
+        ),
         button(
           "time-btn",
           "Pause session",
@@ -93,7 +97,11 @@ function starButton(s) {
 }
 function hintBlock(p) {
   if (p.hint)
-    return div("callout hint", icon("hint"), div("", h("strong", {}, "Hint"), para("pre", ...richText(p.hint))));
+    return div(
+      "callout hint",
+      icon("hint"),
+      div("", h("strong", {}, "Hint"), para("pre", ...richText(p.hint)))
+    );
   if (!state.session.actions.includes("hint")) return null;
   const b = button("link hint-link", "Show hint", () => act("hint"), icon("hint", 17), "Show hint");
   b.title = "Records a supported attempt. Try again independently later.";
@@ -209,8 +217,11 @@ function drillTime(ms) {
 function drillInfo(p) {
   return div(
     "drill-info",
-    div("spread", h("strong", {}, "Target " + drillTime(p.target_ms)),
-      text("small", "Timed passes · " + (p.drill?.timed_correct || 0) + "/5")),
+    div(
+      "spread",
+      h("strong", {}, "Target " + drillTime(p.target_ms)),
+      text("small", "Timed passes · " + (p.drill?.timed_correct || 0) + "/5")
+    ),
     para("small muted", "Aim for 4 correct in 5 tries with a median at or below the target."),
     h("p", { id: "drill-status", class: "small", role: "status" })
   );
@@ -393,16 +404,27 @@ function feedback(s) {
     const d = c.drill;
     const attempt = d.response_ms == null ? "Untimed" : drillTime(d.response_ms);
     const median = d.median_ms == null ? "" : " · Median " + drillTime(d.median_ms);
-    sub = attempt + median + " · Target " + drillTime(d.target_ms) + ". " +
-      (d.fluent ? "Fluent. Retired from regular practice." :
-        d.timed_correct + " correct timed answers in " + plural(d.samples, "try", "tries") + ". Keep practicing.");
+    sub =
+      attempt +
+      median +
+      " · Target " +
+      drillTime(d.target_ms) +
+      ". " +
+      (d.fluent
+        ? "Fluent. Retired from regular practice."
+        : d.timed_correct +
+          " correct timed answers in " +
+          plural(d.samples, "try", "tries") +
+          ". Keep practicing.");
   }
   if (positive && p.checkpoints && !c.demonstrated)
     sub = p.checkpoints.completed + " of " + p.checkpoints.total + " checks passed. " + sub;
   if (!c.counted) sub = "Already recorded. This submission carries no extra credit.";
   const head =
     kind === "self_rated"
-      ? c.rating === "easy" ? "Self-rated · Easy" : "Self-rated · Good"
+      ? c.rating === "easy"
+        ? "Self-rated · Easy"
+        : "Self-rated · Good"
       : kind === "assisted"
         ? "Correct with help"
         : labels[kind];

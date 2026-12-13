@@ -18,7 +18,11 @@ function answerMatching() {
 }
 function drillTarget() {
   return field("Target time in milliseconds", {
-    type: "number", required: true, min: 100, max: 60000, value: 3000,
+    type: "number",
+    required: true,
+    min: 100,
+    max: 60000,
+    value: 3000,
     help: "Allow time to type. Aim for four correct timed answers in five tries and a median at or below this time.",
   });
 }
@@ -255,16 +259,23 @@ function createDialog(initial = "pairs", existing = null) {
     ["anki", "Anki notes in plain text"],
   ]);
   const upload = field("Load notes from a file", {
-    type: "file", accept: ".txt,.csv,.tsv,.md,.markdown,text/plain,text/csv",
+    type: "file",
+    accept: ".txt,.csv,.tsv,.md,.markdown,text/plain,text/csv",
   });
   const preview = h("div", { class: "text-preview", "aria-live": "polite", hidden: true });
-  const style = listField("Practice type", [["recall", "Spaced recall"], ["fluency", "Fluency drills"]]);
+  const style = listField("Practice type", [
+    ["recall", "Spaced recall"],
+    ["fluency", "Fluency drills"],
+  ]);
   const matching = answerMatching();
   const timing = drillTarget();
   const summary = text("", "Answer matching & timing");
-  const settings = h("details", { class: "import-settings" },
+  const settings = h(
+    "details",
+    { class: "import-settings" },
     h("summary", {}, summary, icon("down")),
-    div("stack compact", div("import-options", style.wrapper, matching.wrapper), timing.wrapper));
+    div("stack compact", div("import-options", style.wrapper, matching.wrapper), timing.wrapper)
+  );
   function grading() {
     const timed = style.input.value === "fluency";
     timing.wrapper.hidden = timing.input.disabled = !timed;
@@ -309,7 +320,8 @@ function createDialog(initial = "pairs", existing = null) {
       const result = await api("preview-text", textData());
       if (request !== version || !d.open) return;
       const first = result.items[0];
-      const rule = first.kind === "fluency" ? "Fluency drills · " + drillTime(first.target_ms) : "Spaced recall";
+      const rule =
+        first.kind === "fluency" ? "Fluency drills · " + drillTime(first.target_ms) : "Spaced recall";
       preview.replaceChildren(
         h("strong", {}, plural(result.count, "question") + (result.count > 3 ? " · First 3 shown" : "")),
         para("small muted", rule, first.case_sensitive && " · Match capitalization"),
@@ -333,7 +345,8 @@ function createDialog(initial = "pairs", existing = null) {
       const value = new TextDecoder("utf-8", { fatal: true }).decode(await source.arrayBuffer());
       if (request !== version || !d.open) return;
       pairs.input.value = value;
-      if (!existing && !name.input.value) name.input.value = source.name.replace(/\.[^.]+$/, "").slice(0, 120);
+      if (!existing && !name.input.value)
+        name.input.value = source.name.replace(/\.[^.]+$/, "").slice(0, 120);
       await previewText();
     } catch (error) {
       if (request === version && d.open) dialogError(d, error);
@@ -350,13 +363,17 @@ function createDialog(initial = "pairs", existing = null) {
       : "Choose a Benkyou goal, course or exercise bundle. This creates a new copy with fresh progress.",
   });
   const validate = h("input", { type: "checkbox" });
-  const warning = h("div", { class: "bundle-warning", hidden: true },
-    para("", "This file includes executable exercises. Import only material you trust. Benkyou will run the supplied solutions and checks in the local isolated runner."),
+  const warning = h(
+    "div",
+    { class: "bundle-warning", hidden: true },
+    para(
+      "",
+      "This file includes executable exercises. Import only material you trust. Benkyou will run the supplied solutions and checks in the local isolated runner."
+    ),
     h("label", {}, validate, "Validate bundled exercises on this machine")
   );
   async function readCourse(source) {
-    if (source.size > 7 * 1024 * 1024)
-      throw new Error("Use the CLI to import files larger than 7 MiB.");
+    if (source.size > 7 * 1024 * 1024) throw new Error("Use the CLI to import files larger than 7 MiB.");
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await source.arrayBuffer()));
   }
   file.input.addEventListener("change", async () => {
@@ -371,7 +388,10 @@ function createDialog(initial = "pairs", existing = null) {
       if (file.input.files[0] === source && d.open) dialogError(d, error);
     }
   });
-  const start = listField("After importing", [["study", "Start studying"], ["placement", "Check my level first"]]);
+  const start = listField("After importing", [
+    ["study", "Start studying"],
+    ["placement", "Check my level first"],
+  ]);
   const rows = div("builder", editorRow());
   const add = button(
     "secondary",
@@ -394,7 +414,8 @@ function createDialog(initial = "pairs", existing = null) {
       )
     );
     const heading = existing ? para("muted", "Add to " + existing.target) : name.wrapper;
-    if (mode === "course") fields.replaceChildren(file.wrapper, ...(existing ? [] : [warning, start.wrapper]));
+    if (mode === "course")
+      fields.replaceChildren(file.wrapper, ...(existing ? [] : [warning, start.wrapper]));
     else if (mode === "build") fields.replaceChildren(heading, rows, add);
     else fields.replaceChildren(heading, textOptions, pairs.wrapper, settings, check, preview);
   }
@@ -424,7 +445,8 @@ function createDialog(initial = "pairs", existing = null) {
       if (mode === "course") {
         const source = file.input.files[0];
         const course = await readCourse(source);
-        if (file.input.files[0] !== source || mode !== "course") throw new Error("Choose the file to import.");
+        if (file.input.files[0] !== source || mode !== "course")
+          throw new Error("Choose the file to import.");
         if (course?.format === "benkyou-bundle-v1") {
           if (existing) throw new Error("Import a bundle as a new study set.");
           warning.hidden = false;
@@ -461,7 +483,8 @@ function createDialog(initial = "pairs", existing = null) {
       else notify(error);
     } finally {
       submit.disabled = false;
-      if (submit.textContent === "Validating exercises…") submit.replaceChildren("Create & study", icon("arrow", 17));
+      if (submit.textContent === "Validating exercises…")
+        submit.replaceChildren("Create & study", icon("arrow", 17));
     }
   });
 }

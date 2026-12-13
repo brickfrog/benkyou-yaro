@@ -15,9 +15,17 @@ function installCodeEditing(area) {
     area.dispatchEvent(new Event("input", { bubbles: true }));
   }
   area.addEventListener("keydown", (event) => {
-    if (area.readOnly || event.isComposing || event.keyCode === 229 ||
-        event.altKey || event.ctrlKey || event.metaKey) return;
-    const start = area.selectionStart, end = area.selectionEnd;
+    if (
+      area.readOnly ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey
+    )
+      return;
+    const start = area.selectionStart,
+      end = area.selectionEnd;
     if (event.key === "Tab") {
       if (start === end) {
         // Keep Shift+Tab available to move focus out of the editor.

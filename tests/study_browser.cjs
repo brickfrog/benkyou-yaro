@@ -211,7 +211,10 @@ async function importDrills(p) {
   await p.getByLabel("Target time").fill("3000");
   await click(p, "Preview questions");
   await ready(p, ".text-preview");
-  assert.match(await p.innerText(".text-preview"), /2 questions.*Fluency drills.*3 s.*Match capitalization/s);
+  assert.match(
+    await p.innerText(".text-preview"),
+    /2 questions.*Fluency drills.*3 s.*Match capitalization/s
+  );
   await ensureFits(p);
   await screenshot(p, "import-drills");
   await click(p, "Create & study");
@@ -284,7 +287,8 @@ async function drills(p) {
 }
 
 async function pickTask(p) {
-  if (!(await p.locator(".starter").first().isVisible())) await p.locator(".samples summary").first().click();
+  if (!(await p.locator(".starter").first().isVisible()))
+    await p.locator(".samples summary").first().click();
   await click(p, "Pick a task in Library data lab");
   const start = await press(p, "open", "Overdue titles");
   assert.equal(start.options.topic, "late_titles");
@@ -426,11 +430,19 @@ async function editorKeys(code) {
 async function sample(p, name) {
   const course = cli("schema", "--study", "--sample", name);
   const lab = {
-    sql: ["answer.sql",
-      "SELECT b.name, COUNT(l.id) FROM branches b LEFT JOIN loans l ON l.branch=b.name AND l.returned=0 GROUP BY b.name ORDER BY b.name"],
-    debug: ["renew.py", "def renew(due_day, today, holds):\n    if holds or today > due_day: return None\n    return due_day + 14\n"],
+    sql: [
+      "answer.sql",
+      "SELECT b.name, COUNT(l.id) FROM branches b LEFT JOIN loans l ON l.branch=b.name AND l.returned=0 GROUP BY b.name ORDER BY b.name",
+    ],
+    debug: [
+      "renew.py",
+      "def renew(due_day, today, holds):\n    if holds or today > due_day: return None\n    return due_day + 14\n",
+    ],
     terminal: ["report.sh", "grep '^late\t' | cut -f2 | LC_ALL=C sort -u\n"],
-    artifact: ["policy.json", JSON.stringify({ loan_days: 21, renewal_limit: 2, email_enabled: true, reminder_days: [7,1] })],
+    artifact: [
+      "policy.json",
+      JSON.stringify({ loan_days: 21, renewal_limit: 2, email_enabled: true, reminder_days: [7, 1] }),
+    ],
   };
   if (name === "mandarin") await p.setViewportSize({ width: 390, height: 844 });
   else await p.setViewportSize({ width: 1320, height: 860 });
@@ -472,8 +484,9 @@ async function sample(p, name) {
         continue;
       }
       assert(starter.length > 0);
-      const code = lab[q.id] ? lab[q.id][1] :
-        q.id === "pair"
+      const code = lab[q.id]
+        ? lab[q.id][1]
+        : q.id === "pair"
           ? "def pair_sum(values, target):\n    seen = {}\n    for i, x in enumerate(values):\n        if target-x in seen: return seen[target-x], i\n        seen.setdefault(x, i)\n"
           : "def longest_gap(readings):\n    return max((i-readings.index(v) for i, v in enumerate(readings)), default=0)\n";
       await p.fill("#editor", code);
@@ -652,7 +665,8 @@ async function fixedQueue(browser) {
     const [data] = await once(server.stdout, "data");
     const url = new URL(String(data).trim());
     p.setDefaultTimeout(30000);
-    const external = [], errors = [];
+    const external = [],
+      errors = [];
     p.on("pageerror", (error) => errors.push(error.message));
     await p.route("**/*", (route) => {
       const request = new URL(route.request().url());
@@ -724,7 +738,8 @@ async function formatting(p) {
   course.nodes = [course.nodes[0]];
   course.edges = [];
   course.items = course.items.slice(0, 3);
-  course.items[0].body = "Use `<img src=x>` and $x^{12}$ in $H_2O$.\n\n```js\n<script>alert(1)</script>\n\n  indented\n```";
+  course.items[0].body =
+    "Use `<img src=x>` and $x^{12}$ in $H_2O$.\n\n```js\n<script>alert(1)</script>\n\n  indented\n```";
   course.items[1].prompt = "Recall `coffee` <img src=x>";
   course.items[1].answers = ["kāfēi"];
   const input = path.join(base, "rich.json");
@@ -737,7 +752,10 @@ async function formatting(p) {
   assert.equal(await p.textContent(".lesson-body sup"), "12");
   assert.equal(await p.textContent(".lesson-body sub"), "2");
   assert.equal(await p.textContent(".lesson-body .inline-code"), "<img src=x>");
-  assert.equal(await p.textContent(".lesson-body .code-block"), "<script>alert(1)</script>\n\n  indented");
+  assert.equal(
+    await p.textContent(".lesson-body .code-block"),
+    "<script>alert(1)</script>\n\n  indented"
+  );
   await ensureFits(p);
   await screenshot(p, "format");
   await press(p, "continue", "Continue");
@@ -831,10 +849,11 @@ async function management(p) {
 
 async function placement(p) {
   const name = "Ordering in Mandarin";
-  if (!(await p.locator(".starter").first().isVisible())) await p.locator(".samples summary").first().click();
+  if (!(await p.locator(".starter").first().isVisible()))
+    await p.locator(".samples summary").first().click();
   await click(p, "Placement check for " + name);
   await ready(p, ".triage");
-  await p.setViewportSize({width: 1320, height: 860});
+  await p.setViewportSize({ width: 1320, height: 860 });
   await screenshot(p, "triage");
   await p.getByLabel("Making a request", { exact: true }).selectOption("known");
   await click(p, "Begin check");
@@ -858,7 +877,7 @@ async function placement(p) {
   await p.reload();
   await ready(p, ".probe");
   assert.equal(await p.getByLabel("Your response").inputValue(), "");
-  await p.setViewportSize({width:320,height:740});
+  await p.setViewportSize({ width: 320, height: 740 });
   await ensureFits(p);
   await click(p, "Question is unclear");
   await p.getByText("Where to start").waitFor();
@@ -901,17 +920,22 @@ async function agenda(p) {
   await ready(p, ".agenda");
   assert((await p.innerText(".agenda")).includes("2032-02-29"));
   assert((await p.innerText(".stat >> nth=0")).includes("100%"));
-  assert(await p.locator(".stat strong").first().evaluate((strong) => {
-    const label = document.createRange();
-    label.selectNodeContents(strong);
-    return label.getClientRects().length === 1;
-  }));
+  assert(
+    await p
+      .locator(".stat strong")
+      .first()
+      .evaluate((strong) => {
+        const label = document.createRange();
+        label.selectNodeContents(strong);
+        return label.getClientRects().length === 1;
+      })
+  );
   assert.deepEqual(cli("agenda", "plan").probes_needing_rewrite, ["explain"]);
   await p.setViewportSize({ width: 1260, height: 850 });
   await screenshot(p, "health");
   await p.setViewportSize({ width: 320, height: 720 });
   await ensureFits(p);
-  await p.getByText("Replace unclear probes (1)", {exact:true}).click();
+  await p.getByText("Replace unclear probes (1)", { exact: true }).click();
   await ensureFits(p);
   const download = p.waitForEvent("download");
   await click(p, "Download course brief");
@@ -981,7 +1005,9 @@ async function ankiHandoff(p) {
     if (action === "version") result = 6;
     else if (action === "findCards") result = /is:new|is:suspended/.test(params.query) ? [] : [1];
     else if (action === "cardsInfo")
-      result = [{ cardId: 1, deckName: note.deckName, modelName: note.modelName, fields, reps: 2, lapses: 0 }];
+      result = [
+        { cardId: 1, deckName: note.deckName, modelName: note.modelName, fields, reps: 2, lapses: 0 },
+      ];
     else throw new Error("Unexpected Anki write " + action);
     const response = JSON.stringify({ result, error: null });
     res.writeHead(200, { "Content-Length": Buffer.byteLength(response) });

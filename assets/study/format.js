@@ -6,8 +6,7 @@ function formula(source) {
   const marks = /([_^])(?:\{([^{}\n]+)\}|([^\s{}]))|\\(times|cdot|le|ge|pm|to)\b/g;
   for (const m of source.matchAll(marks)) {
     row.append(source.slice(start, m.index));
-    if (m[4])
-      row.append({ times: "×", cdot: "·", le: "≤", ge: "≥", pm: "±", to: "→" }[m[4]]);
+    if (m[4]) row.append({ times: "×", cdot: "·", le: "≤", ge: "≥", pm: "±", to: "→" }[m[4]]);
     else row.append(h(m[1] === "^" ? "sup" : "sub", {}, m[2] || m[3]));
     start = m.index + m[0].length;
   }
@@ -34,7 +33,8 @@ function richText(source, lesson = false) {
     if (!lesson) parts.push(...inlineText(value));
     else {
       for (const block of value.split(/\n[ \t]*\n+/))
-        if (block.trim()) parts.push(para("pre" + (block.includes("\n") ? " passage" : ""), ...inlineText(block)));
+        if (block.trim())
+          parts.push(para("pre" + (block.includes("\n") ? " passage" : ""), ...inlineText(block)));
     }
   }
   const body = source.replace(/\r\n/g, "\n");

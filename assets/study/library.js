@@ -10,7 +10,11 @@ function libraryHeader(page) {
       "wrap bar",
       button("plain", "Benkyou home", () => leave(), wordmark()),
       h("nav", { "aria-label": "Main" }, nav("library", "Study sets"), nav("notebook", "Notebook")),
-      div("status", text("local", text("dot"), "On this device"), tool("power", "Close study room", quit))
+      div(
+        "status",
+        text("local", text("dot"), "On this device"),
+        tool("power", "Close study room", quit)
+      )
     )
   );
 }
@@ -82,40 +86,76 @@ function planButton() {
 function starter(sample) {
   const { category, activities: n, seconds } = sample;
   const minutes = Math.max(1, Math.round(seconds / 60)) + " min";
-  const create = (place, topic = null) => exclusive("Adding your set…", async () => {
-    const created = await api("create", { kind: "sample", sample: sample.id });
-    const query = "?goal=" + encodeURIComponent(created.key);
-    if (place) {
-      placementPage(created.key, await api("placement" + query), "triage");
-      return;
-    }
-    const options = { ...state.options, mode: "mix", topic };
-    const session = await api("study" + query, { action: "open", options });
-    state.key = created.key;
-    state.elapsed = 0;
-    receive(session);
-  });
+  const create = (place, topic = null) =>
+    exclusive("Adding your set…", async () => {
+      const created = await api("create", { kind: "sample", sample: sample.id });
+      const query = "?goal=" + encodeURIComponent(created.key);
+      if (place) {
+        placementPage(created.key, await api("placement" + query), "triage");
+        return;
+      }
+      const options = { ...state.options, mode: "mix", topic };
+      const session = await api("study" + query, { action: "open", options });
+      state.key = created.key;
+      state.elapsed = 0;
+      receive(session);
+    });
   function chooseTask() {
-    const d = dialog("Pick a task", div("stack",
-      para("muted", "Start a fresh set with one focused session. The other tasks stay in your library."),
-      sample.tasks.map((t) => button("secondary", t.title, () => {
-        d.close();
-        return create(false, t.id);
-      }, t.title, text("muted small", t.minutes + " min")))
-    ));
+    const d = dialog(
+      "Pick a task",
+      div(
+        "stack",
+        para(
+          "muted",
+          "Start a fresh set with one focused session. The other tasks stay in your library."
+        ),
+        sample.tasks.map((t) =>
+          button(
+            "secondary",
+            t.title,
+            () => {
+              d.close();
+              return create(false, t.id);
+            },
+            t.title,
+            text("muted small", t.minutes + " min")
+          )
+        )
+      )
+    );
   }
-  return h("article", { class: "starter" },
+  return h(
+    "article",
+    { class: "starter" },
     artwork(sample.id),
-    div("starter-copy",
+    div(
+      "starter-copy",
       text("eyebrow", category),
-      title(3, button("starter-title", "Start " + sample.title, () => create(false), sample.title)),
+      title(
+        3,
+        button("starter-title", "Start " + sample.title, () => create(false), sample.title)
+      ),
       para("muted", sample.description),
-      div("starter-footer",
-        text("small", icon("layers", 16), plural(n, "activity", "activities"), text("sep", "·"), minutes),
-        text("round-arrow", icon("arrow", 19))),
+      div(
+        "starter-footer",
+        text(
+          "small",
+          icon("layers", 16),
+          plural(n, "activity", "activities"),
+          text("sep", "·"),
+          minutes
+        ),
+        text("round-arrow", icon("arrow", 19))
+      ),
       sample.placement
-        ? button("link placement-link", "Placement check for " + sample.title, () => create(true), "Placement check")
-        : sample.tasks.length > 1 && button("link placement-link", "Pick a task in " + sample.title, chooseTask, "Pick a task")
+        ? button(
+            "link placement-link",
+            "Placement check for " + sample.title,
+            () => create(true),
+            "Placement check"
+          )
+        : sample.tasks.length > 1 &&
+            button("link placement-link", "Pick a task in " + sample.title, chooseTask, "Pick a task")
     )
   );
 }
@@ -130,7 +170,9 @@ function goalRow(g) {
         ? inv.new + " available"
         : inv.next_due
           ? "Next review " + when(inv.next_due, g.today)
-          : inv.anki ? plural(inv.anki, "review") + " in Anki" : "No reviews due";
+          : inv.anki
+            ? plural(inv.anki, "review") + " in Anki"
+            : "No reviews due";
   const label = g.in_progress ? "Resume" : g.sessions ? "Study" : "Start";
   const open = button(
     "goal-row",
@@ -140,7 +182,13 @@ function goalRow(g) {
     div(
       "goal-title",
       title(3, g.target),
-      text("muted small", progress, " · ", plural(inv.activities, "activity", "activities"), g.deadline && " · Target " + g.deadline)
+      text(
+        "muted small",
+        progress,
+        " · ",
+        plural(inv.activities, "activity", "activities"),
+        g.deadline && " · Target " + g.deadline
+      )
     ),
     div(
       "goal-meter",
@@ -160,7 +208,11 @@ function manage(g) {
   const exportSet = async (bundle = false) => {
     try {
       const course = await api((bundle ? "bundle" : "export") + "?goal=" + encodeURIComponent(g.key));
-      downloadText(g.name + (bundle ? ".bundle.json" : ".json"), JSON.stringify(course, null, 2) + "\n", "application/json");
+      downloadText(
+        g.name + (bundle ? ".bundle.json" : ".json"),
+        JSON.stringify(course, null, 2) + "\n",
+        "application/json"
+      );
     } catch (e) {
       dialogError(d, e);
     }
@@ -177,11 +229,28 @@ function manage(g) {
           " · " +
           plural(g.sessions, "session")
       ),
-      button("secondary", "Course health", () => { d.close(); return showAgenda(g.key); }, icon("book"), "Course health"),
-      !g.in_progress && g.placement && button("secondary", "Placement check", () => {
-        d.close();
-        return openPlacement(g.key);
-      }, icon("check"), "Placement check"),
+      button(
+        "secondary",
+        "Course health",
+        () => {
+          d.close();
+          return showAgenda(g.key);
+        },
+        icon("book"),
+        "Course health"
+      ),
+      !g.in_progress &&
+        g.placement &&
+        button(
+          "secondary",
+          "Placement check",
+          () => {
+            d.close();
+            return openPlacement(g.key);
+          },
+          icon("check"),
+          "Placement check"
+        ),
       button(
         "secondary",
         "Topics & progress",
@@ -227,16 +296,34 @@ function manage(g) {
         icon("plus"),
         "Add activities"
       ),
-      div("mode-row",
-        button("secondary", "Edit set", () => { d.close(); return editSet(g); }, icon("edit"), "Edit set"),
+      div(
+        "mode-row",
+        button(
+          "secondary",
+          "Edit set",
+          () => {
+            d.close();
+            return editSet(g);
+          },
+          icon("edit"),
+          "Edit set"
+        ),
         button("secondary", "Export course", () => exportSet(), icon("upload"), "Export course")
       ),
-      g.has_code && button("secondary", "Export with exercises", () => exportSet(true),
-        icon("code"), "Export with exercises"),
+      g.has_code &&
+        button(
+          "secondary",
+          "Export with exercises",
+          () => exportSet(true),
+          icon("code"),
+          "Export with exercises"
+        ),
       para(
         "small muted",
         "Export includes the prompts and answers. Your practice history and notes stay here." +
-          (g.has_code ? " Export with exercises includes the starter files, checks and solutions for attached programs." : "")
+          (g.has_code
+            ? " Export with exercises includes the starter files, checks and solutions for attached programs."
+            : "")
       )
     )
   );
@@ -265,7 +352,9 @@ async function showTopics(key) {
                 ? t.new + " available"
                 : t.next_due
                   ? "Review " + when(t.next_due, data.today)
-                  : t.anki ? plural(t.anki, "review") + " in Anki" : "No reviews due";
+                  : t.anki
+                    ? plural(t.anki, "review") + " in Anki"
+                    : "No reviews due";
       const status = locked
         ? "Locked"
         : t.demonstrated
@@ -282,7 +371,9 @@ async function showTopics(key) {
           plural(t.activities, "activity", "activities"),
           " · ",
           plural(t.attempts, "attempt"),
-          t.checkpoints && t.attempts ? " · " + t.completed + " of " + t.checkpoints + " checks passed" : "",
+          t.checkpoints && t.attempts
+            ? " · " + t.completed + " of " + t.checkpoints + " checks passed"
+            : "",
           t.starred ? " · " + t.starred + " starred" : ""
         )
       );
@@ -428,13 +519,20 @@ async function showTopics(key) {
 }
 function renderLibrary() {
   state.page = "library";
-  const due = (g) => g.deadline_day != null && g.inventory?.demonstrated < g.inventory?.topics ? g.deadline_day : Infinity;
+  const due = (g) =>
+    g.deadline_day != null && g.inventory?.demonstrated < g.inventory?.topics
+      ? g.deadline_day
+      : Infinity;
   const lib = state.library,
     archived = lib.goals.filter((g) => g.archived),
-    goals = lib.goals.filter((g) => !g.archived).sort(
-      (a, b) =>
-        Number(!!b.in_progress) - Number(!!a.in_progress) || due(a) - due(b) || (b.last?.day || 0) - (a.last?.day || 0)
-    );
+    goals = lib.goals
+      .filter((g) => !g.archived)
+      .sort(
+        (a, b) =>
+          Number(!!b.in_progress) - Number(!!a.in_progress) ||
+          due(a) - due(b) ||
+          (b.last?.day || 0) - (a.last?.day || 0)
+      );
   const total = goals.reduce((n, g) => n + (g.inventory?.due || 0), 0);
   const intro = goals.length
     ? total
@@ -487,13 +585,30 @@ function renderLibrary() {
         h("strong", {}, "Already have notes?"),
         para("muted", "Paste questions and answers or import a course file.")
       ),
-      button("link", "Import material", () => createDialog("pairs"), "Import material", icon("arrow", 16))
+      button(
+        "link",
+        "Import material",
+        () => createDialog("pairs"),
+        "Import material",
+        icon("arrow", 16)
+      )
     )
   );
-  if (archived.length) main.append(h("details", { class: "samples archive-group" },
-    h("summary", {}, title(2, "Archived sets (" + archived.length + ")"), icon("down")),
-    ...archived.map((g) => div("topic-entry", h("strong", {}, g.target),
-      button("link", "Manage " + g.target, () => editSet(g), "Manage", icon("settings", 16))))));
+  if (archived.length)
+    main.append(
+      h(
+        "details",
+        { class: "samples archive-group" },
+        h("summary", {}, title(2, "Archived sets (" + archived.length + ")"), icon("down")),
+        ...archived.map((g) =>
+          div(
+            "topic-entry",
+            h("strong", {}, g.target),
+            button("link", "Manage " + g.target, () => editSet(g), "Manage", icon("settings", 16))
+          )
+        )
+      )
+    );
   if (lib.has_trash) main.append(button("link subdued trash-link", "Local Trash", trashDialog));
   show(libraryHeader("library"), main);
 }
