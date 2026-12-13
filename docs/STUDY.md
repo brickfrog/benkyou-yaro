@@ -526,6 +526,29 @@ the local schedule. You can still use Extra practice. A local miss brings
 the item back into practice here. No Anki counts or grades unlock topics,
 and no Benkyou attempts, hints, submissions or private notes are uploaded.
 
+## Upgrading from 0.6.0
+
+Back up the three files below, then run `benkyou study` with the new
+binary. Open an existing set to resume a draft or review your last
+session. No conversion command or reimport is needed. Review dates
+stay in place until the next grade.
+
+Your saved courses keep their authored content and checkpoint definitions.
+For example, an older copy of the Python starter still treats the
+three tracing questions as alternatives. To try the new checkpoints
+and placement guides alongside your own copy, use a fresh name.
+
+```sh
+benkyou init pairs-v2 --sample algorithms
+benkyou study
+```
+
+From the new set's settings, choose **Placement check** to try the
+interview before starting practice.
+
+Use the new binary for future writes. Older versions do not understand
+timed drills and can drop new fields when saving a graph or review.
+
 ## Storage and recovery
 
 A name resolves under `$XDG_DATA_HOME/benkyou/goals`, usually
