@@ -144,7 +144,11 @@ the topic to due and starred questions. Prerequisites apply in every mode.
 | Ctrl/Cmd + Enter | Activate the main button, including **Submit** in the code editor. |
 | Ctrl/Cmd + S | Flush pending edits. |
 | Esc | Pause or close an open dialog. |
-| Tab in the editor | Insert four spaces. Shift + Tab leaves the editor. |
+| Tab in the editor | Insert four spaces or indent selected lines. Shift + Tab unindents selected lines or leaves the editor when nothing is selected. |
+
+For a fixed list of directories or exercise digests, `benkyou serve` uses the
+same editing shortcuts. In that queue Ctrl/Cmd + Enter runs examples and
+Ctrl/Cmd + Shift + Enter submits. Both editors work offline.
 
 ## A terminal session
 

@@ -18,6 +18,7 @@ const PAGE: &str = concat!(
     "<body><main id=\"app\"></main><div id=\"notice\" role=\"alert\" hidden></div>",
     "<script>",
     include_str!("../../assets/study/app.js"),
+    include_str!("../../assets/editor.js"),
     include_str!("../../assets/study/art.js"),
     include_str!("../../assets/study/format.js"),
     include_str!("../../assets/study/library.js"),

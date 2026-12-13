@@ -150,9 +150,8 @@ same runtime for gating and practice.
 In **Build a set**, choose **Code challenge** to pick an included problem
 or a validated exercise from your local bank. A JSON `code` activity uses
 the full validated digest and matching topic id. For a fixed queue of programs
-only, `benkyou serve DIR DIGEST --goal my-course` still works. This older editor
-can fetch Monaco from a CDN and falls back to a text area. The mixed study
-room has a built-in editor. The optional `[workspace]` setting
+in your chosen order, use `benkyou serve DIR DIGEST --goal my-course`.
+Both browser modes include an offline editor. The optional `[workspace]` setting
 `run_cmd = "python3 solution.py"` enables **Run**. **Submit** uses the checker.
 
 ### Dependencies and limits

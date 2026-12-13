@@ -5,7 +5,7 @@
 //! a workspace and this code testable without a socket.
 //!
 //! Run and Submit use the CLI's [`crate::run::Backend`] and the same validated
-//! exercise. Monaco is a view over the learner's files on disk.
+//! exercise. The offline editor is a view over the learner's files on disk.
 //!
 //! This fixed queue takes directories or banked digests in the caller's
 //! chosen order. [`crate::study`] selects activities from a goal.
@@ -26,7 +26,13 @@ use crate::serve::{Request, Response, ShutdownHandle};
 /// The page, embedded rather than served from disk. Matches the `include_str!`
 /// convention in `anki.rs`: the binary is the whole installation, and a runner that
 /// needed an asset directory beside it would break `cargo install`.
-const PAGE: &str = include_str!("../assets/serve.html");
+const PAGE: &str = concat!(
+    include_str!("../assets/serve.html"),
+    "<script>",
+    include_str!("../assets/editor.js"),
+    include_str!("../assets/serve.js"),
+    "</script></body></html>"
+);
 
 /// One exercise in the queue.
 pub struct Item {

@@ -373,6 +373,25 @@ async function mixedBuilder(p) {
   console.log("PASS mobile builder, case sensitivity, Chinese spacing, retry, progress");
 }
 
+async function editorKeys(code) {
+  const starter = await code.inputValue();
+  await code.fill("if x:");
+  await code.press("End");
+  await code.press("Enter");
+  assert.equal(await code.inputValue(), "if x:\n    ");
+  await code.press("Tab");
+  assert.equal(await code.inputValue(), "if x:\n        ");
+  await code.fill("first\nsecond\n");
+  await code.selectText();
+  await code.press("Tab");
+  assert.equal(await code.inputValue(), "    first\n    second\n");
+  await code.press("Shift+Tab");
+  assert.equal(await code.inputValue(), "first\nsecond\n");
+  await code.dispatchEvent("keydown", { key: "Tab", isComposing: true });
+  assert.equal(await code.inputValue(), "first\nsecond\n");
+  await code.fill(starter);
+}
+
 async function sample(p, name) {
   const course = cli("schema", "--study", "--sample", name);
   const lab = {
@@ -413,6 +432,7 @@ async function sample(p, name) {
       await ensureFits(p);
       await p.setViewportSize({ width: 1320, height: 860 });
       if (!revised) {
+        await editorKeys(p.locator("#editor"));
         const run = await press(p, "run", "Run");
         assert.equal(run.output.exit, 0);
         assert.equal(run.credit, null);
@@ -600,13 +620,21 @@ async function fixedQueue(browser) {
   try {
     const [data] = await once(server.stdout, "data");
     const url = new URL(String(data).trim());
-    p.setDefaultTimeout(10000);
-    await p.route(/^https:/, (r) => r.abort());
-    await p.addInitScript(() => Object.defineProperty(navigator, "onLine", { get: () => false }));
+    p.setDefaultTimeout(30000);
+    const external = [], errors = [];
+    p.on("pageerror", (error) => errors.push(error.message));
+    await p.route("**/*", (route) => {
+      const request = new URL(route.request().url());
+      if (request.origin === url.origin) return route.continue();
+      external.push(request.href);
+      return route.abort();
+    });
     await p.goto(url.href);
     await p.waitForFunction(() => document.querySelector("#count").textContent === "item 1 of 2");
     const code = p.locator("textarea.ta:visible");
     await code.waitFor();
+    await editorKeys(code);
+    await code.press("Control+s");
     await p.click("#submit");
     await ready(p, "#next");
     const first = path.join(env.XDG_STATE_HOME, "benkyou/exercises/find_pair/pair/work/solution.py");
@@ -650,7 +678,9 @@ async function fixedQueue(browser) {
     await p.click("#finish");
     await ready(p, "#closed");
     assert.equal(fs.readFileSync(second, "utf8"), "# saved at finish");
-    console.log("PASS fixed queue, delayed edit, Next, stale index, Finish");
+    assert.deepEqual(errors, []);
+    assert.deepEqual(external, []);
+    console.log("PASS offline fixed queue, editing, delayed save, Next, stale index, Finish");
   } finally {
     await p.close();
     if (server.exitCode == null) server.kill();
@@ -934,7 +964,7 @@ async function main() {
     });
 
     p.on("request", (r) => {
-      if (!r.url().startsWith(new URL(url).origin)) external.push(r.url());
+      if (new URL(r.url()).origin !== new URL(url).origin) external.push(r.url());
     });
     await p.goto(url);
     await ready(p, ".starter");

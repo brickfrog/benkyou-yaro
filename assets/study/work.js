@@ -37,11 +37,6 @@ function codeEditor(s) {
   const area = h("textarea", {
     id: "editor",
     "aria-label": "Code editor",
-    wrap: "off",
-    spellcheck: "false",
-    autocorrect: "off",
-    autocapitalize: "off",
-    autocomplete: "off",
     readonly: s.phase !== "question",
   });
   const numbers = h("pre", { "aria-hidden": "true", class: "line-numbers" });
@@ -97,25 +92,7 @@ function codeEditor(s) {
     edit("files", { [file.path]: area.value });
     updateNumbers();
   });
-  area.addEventListener("keydown", (e) => {
-    if (area.readOnly || e.isComposing || e.keyCode === 229) return;
-    if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      e.preventDefault();
-      area.setRangeText("    ", area.selectionStart, area.selectionEnd, "end");
-      area.dispatchEvent(new Event("input"));
-    } else if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
-      const line = area.value.slice(0, area.selectionStart).split("\n").pop();
-      const indent = line.match(/^\s*/)[0] + (line.endsWith(":") ? "    " : "");
-      if (indent) {
-        e.preventDefault();
-        area.setRangeText("\n" + indent, area.selectionStart, area.selectionEnd, "end");
-        area.dispatchEvent(new Event("input"));
-        const row = area.value.slice(0, area.selectionStart).split("\n").length;
-        const y = row * parseFloat(getComputedStyle(area).lineHeight) + 20;
-        if (y > area.clientHeight + area.scrollTop) area.scrollTop = y - area.clientHeight;
-      }
-    }
-  });
+  installCodeEditing(area);
   const prior = files.findIndex((f) => state.codeTab?.id === p.id && state.codeTab?.path === f.path);
   pick(Math.max(0, prior));
   const focus = tool(state.focus ? "shrink" : "expand", "Toggle editor focus", () => {
