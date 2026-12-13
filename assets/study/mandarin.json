@@ -12,12 +12,17 @@
       "kind": "fact",
       "probe": "What do 茶 and 咖啡 mean?",
       "goals": [
-        "Recognize both drinks from their characters."
+        "Recognize 茶 on a menu.",
+        "Recognize 咖啡 on a menu."
       ],
       "cost_minutes": 4,
       "relevance": 1,
       "provenance": "user",
-      "gradable": false
+      "gradable": false,
+      "checkpoints": [
+        "tea-en",
+        "coffee-choice"
+      ]
     },
     {
       "id": "cups",
@@ -44,7 +49,11 @@
       "cost_minutes": 10,
       "relevance": 1,
       "provenance": "user",
-      "gradable": false
+      "gradable": false,
+      "checkpoints": [
+        "assemble",
+        "say-order"
+      ]
     },
     {
       "id": "conversation",

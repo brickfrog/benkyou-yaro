@@ -776,7 +776,9 @@ fn run(args: &[String]) -> Result<String, String> {
             let path = need_goal(0)?;
             let graph = store::load_graph(&path)?;
             let f = store::load_fluencies(&store::fluency_path(&path))?;
-            let ready = progress::ready(&graph, &f);
+            let access = progress::access(&graph, &f, &SchedConfig::default());
+            let graph = access.planning_graph(&graph);
+            let ready = access.ready;
             json(&serde_json::json!({
                 "can_do": graph.inner_fringe(&ready),
                 "ready_for": graph.outer_fringe(&ready),
@@ -797,7 +799,10 @@ fn run(args: &[String]) -> Result<String, String> {
                 return Err(format!("plan: no node `{target}` in this graph"));
             }
             let f = store::load_fluencies(&store::fluency_path(&path))?;
-            let plan = graph.plan(&target, &progress::ready(&graph, &f), budget);
+            let access = progress::access(&graph, &f, &SchedConfig::default());
+            let plan = access
+                .planning_graph(&graph)
+                .plan(&target, &access.ready, budget);
             let minutes: u32 = plan
                 .iter()
                 .filter_map(|id| graph.node(id))
@@ -1213,6 +1218,7 @@ fn example_graph() -> Graph {
                 relevance: 1.0,
                 provenance: Provenance::JobDesc,
                 gradable: true,
+                checkpoints: vec![],
             },
             Node {
                 id: "kubectl_inspect".to_string(),
@@ -1227,6 +1233,7 @@ fn example_graph() -> Graph {
                 relevance: 0.8,
                 provenance: Provenance::Llm,
                 gradable: true,
+                checkpoints: vec![],
             },
             Node {
                 id: "debug_crashloop".to_string(),
@@ -1244,6 +1251,7 @@ fn example_graph() -> Graph {
                 relevance: 1.0,
                 provenance: Provenance::User,
                 gradable: true,
+                checkpoints: vec![],
             },
             // The point of the flag: a real skill on the critical path that no script
             // will ever mark. `order --kind exercise` refuses it and says so.
@@ -1262,6 +1270,7 @@ fn example_graph() -> Graph {
                 relevance: 0.8,
                 provenance: Provenance::JobDesc,
                 gradable: false,
+                checkpoints: vec![],
             },
         ],
         edges: vec![

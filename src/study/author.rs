@@ -54,6 +54,9 @@ impl Addition {
         };
         for node in &mut data.nodes {
             node.id = rename(&node.id);
+            for id in &mut node.checkpoints {
+                *id = format!("{prefix}-{id}");
+            }
         }
         for edge in &mut data.edges {
             edge.from = rename(&edge.from);

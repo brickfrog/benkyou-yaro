@@ -166,7 +166,13 @@ fn complete(name: &str, expected: usize) {
             }
             "feedback" => {
                 assert_eq!(state["credit"]["score"], 1.0, "{p}");
-                assert_eq!(state["credit"]["demonstrated"], true);
+                // Each fixture includes at least one topic whose first question
+                // alone is insufficient, plus ordinary alternative practice.
+                let needs_more = matches!(
+                    p["id"].as_str().unwrap(),
+                    "trace-map" | "complement" | "tea-en" | "assemble" | "meaning" | "reverse-co2"
+                );
+                assert_eq!(state["credit"]["demonstrated"], !needs_more, "{p}");
                 if p["kind"] == "self" {
                     assert_eq!(state["credit"]["source"], "self_rated");
                 }
@@ -332,7 +338,9 @@ fn draft_hint_note_retry_and_saved_session_survive_processes() {
     assert_eq!(again["prompt"]["id"], "tea-en");
     assert!(again["prompt"]["hint"].is_null());
     let clean = l.ok(&["next", "cafe", "--answer", "  TEA  "]);
-    assert_eq!(clean["credit"]["demonstrated"], true);
+    assert_eq!(clean["credit"]["demonstrated"], false);
+    assert_eq!(clean["credit"]["assisted"], false);
+    assert_eq!(clean["credit"]["score"], 1.0);
     assert_eq!(clean["summary"]["skipped"], 1);
     let summary = l.ok(&["next", "cafe", "--finish"]);
     assert_eq!(summary["summary"]["assisted"], 1);
@@ -689,7 +697,19 @@ fn topic_map_explains_prerequisites_and_focused_practice_stays_on_topic() {
     let map = l.ok(&["topics", "language"]);
     assert_eq!(map["recent"][0]["correct"], 1);
     assert_eq!(map["topics"][0]["attempts"], 1);
-    assert_eq!(map["topics"][0]["demonstrated"], true);
+    assert_eq!(map["topics"][0]["demonstrated"], false);
+    assert_eq!(map["topics"][0]["completed"], 1);
+    assert_eq!(map["topics"][0]["checkpoints"], 2);
+    assert!(l
+        .error(&["next", "language", "--new", "--topic", "cups"])
+        .contains("drinks"));
+    let pending = l.ok(&["next", "language", "--new", "--topic", "drinks"]);
+    assert_eq!(pending["prompt"]["id"], "coffee-choice");
+    assert_eq!(
+        l.ok(&["next", "language", "--answer", "咖啡"])["credit"]["demonstrated"],
+        true
+    );
+    l.ok(&["next", "language", "--finish"]);
     let unlocked = l.ok(&["next", "language", "--new", "--topic", "cups"]);
     assert_eq!(unlocked["prompt"]["node"], "cups");
 }
@@ -848,5 +868,88 @@ fn a_miss_outside_the_session_cannot_bypass_the_active_prompts_prerequisite() {
     assert_eq!(
         l.ok(&["next", "test", "--answer", "4"])["credit"]["score"],
         1.0
+    );
+}
+
+#[test]
+fn only_proven_objectives_relax_a_partial_prerequisite() {
+    let l = Learner::new();
+    let mut course = l.ok(&["schema", "--study", "--sample", "algorithms"]);
+    let file = l.root().join("partial.json");
+    let answer = course["items"][1]["answer"].as_str().unwrap().to_owned();
+    for (name, needs) in [
+        ("all", json!([])),
+        ("part", json!([0])),
+        ("rest", json!([1, 2])),
+    ] {
+        course["edges"][0]["needs_goals"] = needs;
+        fs::write(&file, course.to_string()).unwrap();
+        l.ok(&["init", name, "--from", file.to_str().unwrap()]);
+        l.ok(&["next", name, "--size", "2"]);
+        l.ok(&["next", name, "--continue"]);
+        let graded = l.ok(&["next", name, "--answer", &answer]);
+        assert_eq!(graded["credit"]["demonstrated"], false);
+        assert!(graded["credit"]["mastery"].as_f64().unwrap() < 1.);
+        l.ok(&["next", name, "--continue"]);
+        let open = name == "part";
+        let map = l.ok(&["topics", name]);
+        assert_eq!(map["topics"][0]["completed"], 1);
+        assert_eq!(
+            map["topics"][1]["requires"].as_array().unwrap().is_empty(),
+            open
+        );
+        assert_eq!(
+            l.ok(&["fringe", name])["ready_for"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("find_pair")),
+            open
+        );
+        assert_eq!(
+            l.ok(&["session", name])["practisable"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("find_pair")),
+            open
+        );
+        let plan = l.ok(&["plan", name, "find_pair"]);
+        assert_eq!(
+            plan["plan"].as_array().unwrap().contains(&json!("trace")),
+            !open
+        );
+        assert_eq!(l.ok(&["overview", name])["inventory"]["demonstrated"], 0);
+        if !open {
+            assert!(l
+                .error(&["next", name, "--new", "--topic", "find_pair"])
+                .contains("trace"));
+        }
+    }
+    course["edges"][0]["needs_goals"] = json!([3]);
+    fs::write(&file, course.to_string()).unwrap();
+    assert!(l
+        .error(&["init", "bad", "--from", file.to_str().unwrap()])
+        .contains("needs_goals"));
+    course["edges"][0]["needs_goals"] = json!([]);
+    course["nodes"][0]["checkpoints"][0] = json!("trace-example");
+    fs::write(&file, course.to_string()).unwrap();
+    assert!(l
+        .error(&["init", "bad", "--from", file.to_str().unwrap()])
+        .contains("checkpoint"));
+}
+
+#[test]
+fn helpful_topics_change_order_but_never_block_explicit_practice() {
+    let l = Learner::new();
+    l.pairs("Advanced :: 2\nBasic :: 1");
+    let mut course = l.ok(&["export", "test"]);
+    course["edges"] = json!([{"from":"q2","to":"q1","type":"helps","strength":0.5,
+        "reason":"Helpful background","confidence":0.9,"provenance":"user"}]);
+    fs::write(l.goal("test"), course.to_string()).unwrap();
+    assert_eq!(l.ok(&["session", "test"])["focus"], "q2");
+    assert_eq!(l.ok(&["next", "test"])["prompt"]["id"], "q2");
+    l.ok(&["next", "test", "--finish"]);
+    assert_eq!(
+        l.ok(&["next", "test", "--new", "--topic", "q1"])["prompt"]["id"],
+        "q1"
     );
 }

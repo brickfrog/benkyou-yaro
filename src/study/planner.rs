@@ -49,13 +49,11 @@ pub(super) fn topics(course: &Course, f: &Fluencies, book: &Notebook, day: i64) 
             _ => {}
         }
     }
-    for edge in &course.graph.edges {
-        if edge.ty == crate::graph::EdgeType::Requires && !catalog.ready.contains(&edge.from) {
-            rows.entry(&edge.to)
-                .or_default()
-                .requires
-                .push(edge.from.clone());
-        }
+    for (id, parents) in &catalog.access.missing {
+        rows.entry(id)
+            .or_default()
+            .requires
+            .extend(parents.iter().cloned());
     }
     course
         .graph
@@ -64,9 +62,11 @@ pub(super) fn topics(course: &Course, f: &Fluencies, book: &Notebook, day: i64) 
         .map(|node| {
             let mut out = json!(rows.remove(node.id.as_str()).unwrap_or_default());
             out["id"] = json!(node.id);
+            out["checkpoints"] = json!(node.checkpoints.len());
+            out["completed"] = json!(progress::completed(node, f));
             out["title"] = json!(node.title);
             out["kind"] = json!(node.kind);
-            out["demonstrated"] = json!(catalog.ready.contains(&node.id));
+            out["demonstrated"] = json!(catalog.access.ready.contains(&node.id));
             out["attempts"] = json!(f.get(&node.id).map_or(0, |r| r.attempts));
             out
         })
@@ -79,17 +79,9 @@ pub(super) fn check_topic(course: &Course, f: &Fluencies, id: &str) -> Result<()
             "unknown topic {id:?}. List topic ids with benkyou topics <goal>"
         ));
     }
-    let ready = progress::ready(&course.graph, f);
-    let required: Vec<_> = course
-        .graph
-        .edges
-        .iter()
-        .filter(|e| {
-            e.ty == crate::graph::EdgeType::Requires && e.to == id && !ready.contains(&e.from)
-        })
-        .map(|e| e.from.as_str())
-        .collect();
-    if !required.is_empty() {
+    let access = progress::access(&course.graph, f, &SchedConfig::default());
+    if let Some(ids) = access.missing.get(id) {
+        let required: Vec<_> = ids.iter().map(String::as_str).collect();
         return Err(format!(
             "topic {id:?} is locked. Practice {} first",
             required.join(", ")
@@ -109,8 +101,7 @@ enum Timing {
 }
 
 struct Catalog<'a> {
-    ready: BTreeSet<String>,
-    locked: BTreeSet<&'a str>,
+    access: progress::Access,
     f: &'a Fluencies,
     book: &'a Notebook,
     today: i64,
@@ -118,11 +109,8 @@ struct Catalog<'a> {
 
 impl<'a> Catalog<'a> {
     fn new(course: &'a Course, f: &'a Fluencies, book: &'a Notebook, today: i64) -> Self {
-        let ready = progress::ready(&course.graph, f);
-        let locked = progress::locked(&course.graph, &ready);
         Self {
-            ready,
-            locked,
+            access: progress::access(&course.graph, f, &SchedConfig::default()),
             f,
             book,
             today,
@@ -130,7 +118,7 @@ impl<'a> Catalog<'a> {
     }
 
     fn timing(&self, item: &Item) -> Timing {
-        if self.locked.contains(item.node.as_str()) {
+        if self.access.missing.contains_key(item.node.as_str()) {
             return Timing::Blocked;
         }
         if matches!(item.format, Format::Lesson { .. }) {
@@ -142,7 +130,7 @@ impl<'a> Catalog<'a> {
         }
         let key = item.key();
         let Some(review) = progress::last_for(self.f, &item.node, &key) else {
-            if item.id.starts_with("@probe:") && self.ready.contains(&item.node) {
+            if item.id.starts_with("@probe:") && self.access.ready.contains(&item.node) {
                 return self.f.get(&item.node).map_or(Timing::Read, |record| {
                     let days = sched::due_in(record, self.today, &SchedConfig::default());
                     if days <= 0 {
@@ -163,7 +151,7 @@ impl<'a> Catalog<'a> {
                 Some(crate::exercise::Guidance::Worked | crate::exercise::Guidance::Faded)
             )
         {
-            return if self.ready.contains(&item.node) {
+            return if self.access.ready.contains(&item.node) {
                 Timing::Read
             } else {
                 Timing::Transfer
@@ -193,7 +181,7 @@ pub(super) fn inventory(course: &Course, f: &Fluencies, book: &Notebook, today: 
     let catalog = Catalog::new(course, f, book, today);
     let mut inv = Inventory {
         topics: course.graph.nodes.len(),
-        demonstrated: catalog.ready.len(),
+        demonstrated: catalog.access.ready.len(),
         activities: course.items.len(),
         ..Inventory::default()
     };
@@ -237,7 +225,7 @@ pub(super) fn inventory(course: &Course, f: &Fluencies, book: &Notebook, today: 
         }
         if matches!(item.format, Format::SelfCheck { .. })
             && !matches!(timing, Timing::Blocked)
-            && !catalog.ready.contains(&item.node)
+            && !catalog.access.ready.contains(&item.node)
             && gradable.contains(item.node.as_str())
         {
             inv.needs_practice.insert(item.node.clone());
@@ -333,7 +321,14 @@ pub(super) fn select(
         // in the middle of its introductory sequence.
         let same_review = same && !after_lesson && !matches!(timing, Timing::New);
         candidates.push((
-            (too_long, priority, same_review, overdue, index),
+            (
+                too_long,
+                priority,
+                same_review,
+                overdue,
+                catalog.access.deferred.contains(&item.node),
+                index,
+            ),
             item,
             reason,
         ));

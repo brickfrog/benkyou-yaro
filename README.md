@@ -60,7 +60,7 @@ The same session is available as JSON. An agent can ask one question, wait for
 your answer and present the feedback from the tool. The optional
 [benkyou skill](skill/SKILL.md) explains how to author material, assess an existing
 background, prepare exercises and extend a course. Use the skill and binary
-from the same checkout. This tree targets **0.6.0**.
+from the same checkout. This tree targets **0.7.0-dev.1**.
 
 ```sh
 benkyou init cafe --sample mandarin

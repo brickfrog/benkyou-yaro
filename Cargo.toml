@@ -1,6 +1,6 @@
 [package]
 name = "benkyou"
-version = "0.6.0"
+version = "0.7.0-dev.1"
 edition = "2021"
 description = "Local study sessions with worked examples, spaced review and graded exercises for any subject."
 license = "MIT"

@@ -355,6 +355,8 @@ function feedback(s) {
       ? "Your previous performance still stands."
       : "A checked performance is still needed for this skill.";
   else if (kind === "missed") sub = "Marked for another try.";
+  if (positive && p.checkpoints && !c.demonstrated)
+    sub = p.checkpoints.completed + " of " + p.checkpoints.total + " checks passed. " + sub;
   if (!c.counted) sub = "Already recorded. This submission carries no extra credit.";
   const head =
     kind === "self_rated"

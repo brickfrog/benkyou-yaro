@@ -184,10 +184,25 @@ to keep its review history distinct.
 A topic's `kind` is `fact`, `concept`, `context`, `skill` or `tool`. Set
 `gradable` to `false` for a performance only a person can assess. Link the
 prerequisite in `from` to the dependent in `to`. Only `requires` blocks study.
-`helps` is advisory. `encompasses` propagates practice credit without proving
-the other topic. Keep each topic focused on a single outcome. If one check
-must come before another, put them on separate topics with a prerequisite link.
-Questions on the same topic are alternative practice for that outcome.
+`helps` gives helpful background priority when other factors tie. A learner
+can still practice the target directly. `encompasses` propagates practice
+credit without proving the other topic.
+
+By default, questions on the same topic offer alternative practice. To
+require several outcomes, list one question id per entry in the topic's
+`goals` in a parallel `checkpoints` array. For example, the algorithms starter
+uses `["trace-map", "complement", "order"]`. The latest attempt at **each**
+must pass independently. More variants can be added without moving this
+threshold. A manual whole-topic score applies to all its objectives. A
+comprehensive placement pass on a knowledge topic can stand until direct
+practice begins. Skills still need a performance.
+
+Each checkpoint must be a distinct graded question on that topic. Lessons,
+diagnostic reflections and banked programs cannot be checkpoints. Use
+separate topics with a prerequisite link to order steps or require several
+programs. On a `requires` edge, `needs_goals: [0, 2]` lets a learner proceed
+after just the first and third checks, provided the parent's own
+prerequisites hold. Without an explicit mapping, the whole topic is required.
 
 ### Extending and sharing
 

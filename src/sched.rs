@@ -172,10 +172,9 @@ fn finite_nonnegative(value: f32) -> f32 {
 /// evidence nobody produced.
 pub fn is_unlocked(graph: &Graph, fluencies: &Fluencies, node: &str, cfg: &SchedConfig) -> bool {
     graph.contains(node)
-        && graph
-            .requires_ancestors(node)
-            .iter()
-            .all(|id| crate::progress::satisfied(graph, fluencies, id, cfg))
+        && !crate::progress::access(graph, fluencies, cfg)
+            .missing
+            .contains_key(node)
 }
 
 /// Why a concept is in the session. Ordered: the reasons above come first, and the
@@ -222,16 +221,18 @@ pub fn practisable(
     now_days: i64,
     cfg: &SchedConfig,
 ) -> Vec<NodeId> {
-    let ready = crate::progress::ready_with(graph, fluencies, cfg);
-    let locked = crate::progress::locked(graph, &ready);
+    let crate::progress::Access { ready, missing, .. } =
+        crate::progress::access(graph, fluencies, cfg);
     let mut result: Vec<_> = graph
         .nodes
         .iter()
-        .filter(|node| !locked.contains(node.id.as_str()))
+        .filter(|node| !missing.contains_key(&node.id))
         .filter(|node| {
             let f = fluencies.get(&node.id);
             match f {
-                Some(f) if f.attempts > 0 => reason(f, now_days, cfg).is_some(),
+                Some(f) if f.attempts > 0 => {
+                    !ready.contains(&node.id) || reason(f, now_days, cfg).is_some()
+                }
                 _ => !ready.contains(&node.id),
             }
         })
@@ -275,12 +276,14 @@ pub fn focus_where(
     cfg: &SchedConfig,
     keep: impl Fn(&Node) -> bool,
 ) -> Option<NodeId> {
+    let deferred = crate::progress::access(graph, fluencies, cfg).deferred;
     practisable(graph, fluencies, now_days, cfg)
         .into_iter()
         .filter(|id| graph.node(id).is_some_and(&keep))
         .min_by(|a, b| {
             urgency(fluencies, a, now_days, cfg)
                 .cmp(&urgency(fluencies, b, now_days, cfg))
+                .then_with(|| deferred.contains(a).cmp(&deferred.contains(b)))
                 .then_with(|| a.cmp(b))
         })
 }
@@ -313,10 +316,12 @@ pub fn compose_session(
         return Vec::new();
     }
 
+    let deferred = crate::progress::access(graph, fluencies, cfg).deferred;
     let mut rotation = practisable(graph, fluencies, now_days, cfg);
     rotation.sort_by(|a, b| {
         urgency(fluencies, a, now_days, cfg)
             .cmp(&urgency(fluencies, b, now_days, cfg))
+            .then_with(|| deferred.contains(a).cmp(&deferred.contains(b)))
             .then_with(|| a.cmp(b))
     });
     if rotation.is_empty() {
@@ -468,6 +473,7 @@ mod tests {
             relevance: 1.0,
             provenance: Provenance::User,
             gradable: true,
+            checkpoints: vec![],
         }
     }
 

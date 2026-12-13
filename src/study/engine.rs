@@ -632,6 +632,10 @@ fn view(
     ));
     let node = course.graph.node(&item.node).ok_or("topic disappeared")?;
     prompt["title"] = json!(node.title);
+    if !node.checkpoints.is_empty() {
+        prompt["checkpoints"] =
+            json!({"completed":progress::completed(node,f),"total":node.checkpoints.len()});
+    }
     prompt["reason"] = json!(turn.reason);
     prompt["diagnostic"] = json!(diagnostic(course, item));
     if turn.hint_used {

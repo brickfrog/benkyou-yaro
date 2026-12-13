@@ -12,11 +12,11 @@ questions and coaching. The binary holds no API key and calls no model.
 ## Getting started
 
 Check `benkyou --version` and `benkyou --help`. This file documents benkyou
-0.6.x. Prefer the executable built from the checkout containing this skill.
+0.7.0-dev.1. Prefer the executable built from the checkout containing this skill.
 From its root, `cargo build --release --locked` produces
 `./target/release/benkyou`. Use that path in place of `benkyou` below.
 For an installed copy, `cargo install --path . --locked` installs from the
-checkout. The matching release tag is `v0.6.0` once published. Use the
+checkout. Use the
 binary's help if the installed commands differ. Never simulate a saved result.
 
 1. Identify the learner's goal, background, material, preferred way to practice

@@ -12,12 +12,19 @@
       "kind": "concept",
       "probe": "When scanning a list, what information belongs in the dictionary at the start of step j?",
       "goals": [
-        "Reason about which indices are available."
+        "Keep the earliest index for each value.",
+        "Find the complement, including for negative inputs.",
+        "Check earlier indices before inserting the current value."
       ],
       "cost_minutes": 4,
       "relevance": 1,
       "provenance": "user",
-      "gradable": false
+      "gradable": false,
+      "checkpoints": [
+        "trace-map",
+        "complement",
+        "order"
+      ]
     },
     {
       "id": "find_pair",

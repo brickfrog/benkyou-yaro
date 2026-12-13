@@ -323,6 +323,20 @@ impl Course {
                 ));
             }
         }
+        for edge in self
+            .graph
+            .edges
+            .iter()
+            .filter(|e| !e.needs_goals.is_empty())
+        {
+            let from = self.graph.node(&edge.from).expect("checked endpoint");
+            if edge.needs_goals.iter().any(|&i| i >= from.goals.len()) {
+                return Err(format!(
+                    "{} → {}: needs_goals must use zero-based goal indices",
+                    edge.from, edge.to
+                ));
+            }
+        }
         if let Some(cycle) = self.graph.find_requires_cycle() {
             return Err(format!(
                 "circular prerequisites {cycle:?}, inspect `validate --preview`"
@@ -359,6 +373,27 @@ impl Course {
         for node in &self.graph.nodes {
             if !covered.contains(&node.id) && node.probe.trim().is_empty() {
                 return Err(format!("{} needs a prompt or study material", node.id));
+            }
+            if !node.checkpoints.is_empty() {
+                let unique: BTreeSet<_> = node.checkpoints.iter().collect();
+                if node.checkpoints.len() != node.goals.len() || unique.len() != node.goals.len() {
+                    return Err(format!(
+                        "{} needs one distinct checkpoint per goal",
+                        node.id
+                    ));
+                }
+                for id in &node.checkpoints {
+                    if !self.item(id).is_some_and(|i| {
+                        i.node == node.id
+                            && !matches!(i.format, Format::Lesson { .. } | Format::Code { .. })
+                            && !super::engine::diagnostic(self, i)
+                    }) {
+                        return Err(format!(
+                            "{}: checkpoint {id:?} must be a gradable study question on this topic",
+                            node.id
+                        ));
+                    }
+                }
             }
         }
         Ok(())
@@ -460,6 +495,7 @@ impl Course {
                 cost_minutes: 1,
                 provenance: Provenance::User,
                 gradable: false,
+                checkpoints: vec![],
             });
             items.push(Item {
                 id: id.clone(),

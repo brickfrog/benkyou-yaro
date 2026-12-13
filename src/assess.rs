@@ -545,6 +545,7 @@ mod tests {
             relevance: 1.0,
             provenance: Provenance::Llm,
             gradable: true,
+            checkpoints: vec![],
         }
     }
 

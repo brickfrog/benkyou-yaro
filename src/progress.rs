@@ -106,59 +106,125 @@ pub fn satisfied(graph: &Graph, f: &Fluencies, id: &str, cfg: &SchedConfig) -> b
 fn decision(graph: &Graph, f: &Fluencies, node: &Node, cfg: &SchedConfig) -> bool {
     let id = &node.id;
     if let Some(record) = f.get(id).filter(|r| r.attempts > 0) {
-        return proven(record, cfg);
+        return proven(record, cfg) && node.checkpoints.iter().all(|id| checkpoint(record, id));
     }
     matches!(node.kind, Kind::Concept | Kind::Context | Kind::Fact)
         && graph.state.known.contains(id)
         && !graph.state.unknown.contains(id)
 }
 
-/// The same closed set feeds fringe, plan and the assumptions on agent orders.
-/// Compute it without mutating or fabricating assessment evidence.
-pub fn ready(graph: &Graph, f: &Fluencies) -> BTreeSet<NodeId> {
-    ready_with(graph, f, &SchedConfig::default())
-}
-
-/// With a prerequisite-closed ready set, a single pass over direct edges
-/// finds all unavailable topics, even on long chains.
-pub(crate) fn locked<'a>(graph: &'a Graph, ready: &BTreeSet<NodeId>) -> BTreeSet<&'a str> {
-    graph
-        .edges
+/// A manual performance grades the whole topic. A later check supersedes
+/// that judgement for its own objective only.
+fn checkpoint(record: &Fluency, id: &str) -> bool {
+    record
+        .history
         .iter()
-        .filter(|e| e.ty == EdgeType::Requires && !ready.contains(&e.from))
-        .map(|e| e.to.as_str())
-        .collect()
+        .rev()
+        .find(|r| {
+            r.source == Source::Manual
+                || (r.source != Source::Diagnostic && r.item.strip_prefix("study:") == Some(id))
+        })
+        .is_some_and(Review::independent)
 }
 
-/// Propagate each unmet prerequisite once. A large flat study set should
-/// not need one full traversal of the graph per question and keystroke.
-pub(crate) fn ready_with(graph: &Graph, f: &Fluencies, cfg: &SchedConfig) -> BTreeSet<NodeId> {
-    let mut eligible: BTreeSet<_> = graph
+pub fn completed(node: &Node, f: &Fluencies) -> usize {
+    f.get(&node.id).map_or(0, |r| {
+        node.checkpoints
+            .iter()
+            .filter(|id| checkpoint(r, id))
+            .count()
+    })
+}
+
+/// A topic can be available without being demonstrated. An edge that
+/// names just some objectives can be satisfied before the rest of the
+/// parent, but only while that parent's own prerequisites still hold.
+pub struct Access {
+    pub ready: BTreeSet<NodeId>,
+    pub missing: BTreeMap<NodeId, BTreeSet<NodeId>>,
+    pub deferred: BTreeSet<NodeId>,
+}
+
+impl Access {
+    /// Remove satisfied partial dependencies for algorithms that operate
+    /// on whole topics. The stored graph and interview stay unchanged.
+    pub fn planning_graph<'a>(&self, graph: &'a Graph) -> std::borrow::Cow<'a, Graph> {
+        let mut copy = std::borrow::Cow::Borrowed(graph);
+        if graph.edges.iter().any(|e| !e.needs_goals.is_empty()) {
+            copy.to_mut().edges.retain(|e| {
+                e.ty != EdgeType::Requires
+                    || e.needs_goals.is_empty()
+                    || self.ready.contains(&e.from)
+                    || self
+                        .missing
+                        .get(&e.to)
+                        .is_some_and(|ids| ids.contains(&e.from))
+            });
+        }
+        copy
+    }
+}
+
+pub fn ready(graph: &Graph, f: &Fluencies) -> BTreeSet<NodeId> {
+    access(graph, f, &SchedConfig::default()).ready
+}
+
+pub fn access(graph: &Graph, f: &Fluencies, cfg: &SchedConfig) -> Access {
+    let mut ready: BTreeSet<_> = graph
         .nodes
         .iter()
         .filter(|n| decision(graph, f, n, cfg))
         .map(|n| n.id.clone())
         .collect();
+    let mut missing: BTreeMap<NodeId, BTreeSet<NodeId>> = BTreeMap::new();
     let mut children: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    let mut missing = Vec::new();
-    for edge in &graph.edges {
-        if edge.ty == EdgeType::Requires {
-            children.entry(&edge.from).or_default().push(&edge.to);
-            if !eligible.contains(&edge.from) {
-                missing.push(edge.from.as_str());
-            }
+    for edge in graph.edges.iter().filter(|e| e.ty == EdgeType::Requires) {
+        children.entry(&edge.from).or_default().push(&edge.to);
+        if ready.contains(&edge.from) {
+            continue;
+        }
+        let partial = !edge.needs_goals.is_empty()
+            && graph.node(&edge.from).is_some_and(|n| {
+                f.get(&edge.from).is_some_and(|record| {
+                    edge.needs_goals.iter().all(|&index| {
+                        n.checkpoints
+                            .get(index)
+                            .is_some_and(|id| checkpoint(record, id))
+                    })
+                })
+            });
+        if !partial {
+            missing
+                .entry(edge.to.clone())
+                .or_default()
+                .insert(edge.from.clone());
         }
     }
-    while let Some(id) = missing.pop() {
-        if let Some(dependents) = children.remove(id) {
+    // Propagate every lock once, even through previously demonstrated topics.
+    let mut queue: Vec<_> = missing.keys().cloned().collect();
+    while let Some(id) = queue.pop() {
+        ready.remove(&id);
+        if let Some(dependents) = children.remove(id.as_str()) {
             for child in dependents {
-                if eligible.remove(child) {
-                    missing.push(child);
+                let blockers = missing.entry(child.into()).or_default();
+                if blockers.is_empty() {
+                    queue.push(child.into());
                 }
+                blockers.insert(id.clone());
             }
         }
     }
-    eligible
+    let deferred = graph
+        .edges
+        .iter()
+        .filter(|e| e.ty == EdgeType::Helps && !ready.contains(&e.from))
+        .map(|e| e.to.clone())
+        .collect();
+    Access {
+        ready,
+        missing,
+        deferred,
+    }
 }
 
 pub fn last_for<'a>(f: &'a Fluencies, node: &str, item: &str) -> Option<&'a Review> {
@@ -244,9 +310,22 @@ pub fn apply(
             entry.mastery = cfg.target;
         }
         entry.history.push(review.clone());
+        let topic = graph.node(node).expect("validated topic");
+        if !topic.checkpoints.is_empty() {
+            let count = topic
+                .checkpoints
+                .iter()
+                .filter(|id| checkpoint(entry, id))
+                .count();
+            if count < topic.checkpoints.len() {
+                entry.mastery = entry
+                    .mastery
+                    .min(cfg.target * count as f32 / topic.checkpoints.len() as f32);
+            }
+        }
     }
     let entry = &f[node];
-    let demonstrated = proven(entry, &cfg);
+    let demonstrated = satisfied(graph, f, node, &cfg);
     let due_day = last_for(f, node, &review.item)
         .and_then(Review::due)
         .or_else(|| {
@@ -305,7 +384,9 @@ mod tests {
     fn partial_credit_and_guidance_are_not_proof() {
         let graph = study::sample("algorithms").unwrap().graph;
         let mut f = Fluencies::new();
-        apply(&graph, &mut f, "trace", review(0, "trace", 1.)).unwrap();
+        for id in ["study:trace-map", "study:order", "study:complement"] {
+            apply(&graph, &mut f, "trace", review(0, id, 1.)).unwrap();
+        }
         let code = |day, score| Review {
             source: Source::Exercise,
             ..review(day, "digest", score)
@@ -375,9 +456,18 @@ mod tests {
             2,
             "an interview cannot complete a performance"
         );
-        apply(&graph, &mut f, "request", review(0, "request", 1.)).unwrap();
+        apply(
+            &graph,
+            &mut f,
+            "request",
+            Review {
+                source: Source::Manual,
+                ..review(0, "request", 1.)
+            },
+        )
+        .unwrap();
         assert_eq!(ready(&graph, &f).len(), 3);
-        apply(&graph, &mut f, "drinks", review(1, "tea", 0.)).unwrap();
+        apply(&graph, &mut f, "drinks", review(1, "study:tea-en", 0.)).unwrap();
         assert!(ready(&graph, &f).is_empty());
         assert!(!sched::is_unlocked(
             &graph,
@@ -385,7 +475,15 @@ mod tests {
             "conversation",
             &SchedConfig::default()
         ));
-        apply(&graph, &mut f, "drinks", review(2, "tea", 1.)).unwrap();
+        apply(&graph, &mut f, "drinks", review(2, "study:tea-en", 1.)).unwrap();
+        assert!(ready(&graph, &f).is_empty());
+        apply(
+            &graph,
+            &mut f,
+            "drinks",
+            review(2, "study:coffee-choice", 1.),
+        )
+        .unwrap();
         assert_eq!(ready(&graph, &f).len(), 3);
         assert_eq!(
             graph.state.evidence.len(),

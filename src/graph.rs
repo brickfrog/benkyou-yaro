@@ -65,6 +65,10 @@ pub struct Node {
     /// yourself — as the honest route. Defaults true, because most nodes are.
     #[serde(default = "yes")]
     pub gradable: bool,
+    /// Ordered study item ids, one per goal. All need independent evidence.
+    /// Without this list, prompts on the same topic remain alternatives.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checkpoints: Vec<String>,
 }
 
 fn yes() -> bool {
@@ -640,13 +644,22 @@ impl Graph {
             round += 1;
         }
 
+        let deferred: BTreeSet<_> = self
+            .edges
+            .iter()
+            .filter(|e| e.ty == EdgeType::Helps && candidates.contains(&e.from))
+            .map(|e| &e.to)
+            .collect();
         let mut ordered: Vec<&NodeId> = candidates.iter().collect();
         ordered.sort_by(|a, b| {
             let la = level.get(a.as_str()).copied().unwrap_or(round);
             let lb = level.get(b.as_str()).copied().unwrap_or(round);
             let ca = self.node(a).map_or(0, |n| n.cost_minutes);
             let cb = self.node(b).map_or(0, |n| n.cost_minutes);
-            la.cmp(&lb).then_with(|| ca.cmp(&cb)).then_with(|| a.cmp(b))
+            la.cmp(&lb)
+                .then_with(|| deferred.contains(a).cmp(&deferred.contains(b)))
+                .then_with(|| ca.cmp(&cb))
+                .then_with(|| a.cmp(b))
         });
 
         // Greedy over that order. A node that does not fit takes everything that
@@ -695,6 +708,7 @@ mod tests {
             relevance,
             provenance: Provenance::Llm,
             gradable: true,
+            checkpoints: vec![],
         }
     }
 

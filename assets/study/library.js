@@ -265,6 +265,7 @@ async function showTopics(key) {
           plural(t.activities, "activity", "activities"),
           " · ",
           plural(t.attempts, "attempt"),
+          t.checkpoints && t.attempts ? " · " + t.completed + " of " + t.checkpoints + " checks passed" : "",
           t.starred ? " · " + t.starred + " starred" : ""
         )
       );

@@ -130,8 +130,9 @@ pub fn with_progress(
     node: &str,
     count: usize,
 ) -> Result<Value, String> {
-    let mut view = graph.clone();
-    view.state.known = crate::progress::ready(graph, fluencies);
+    let access = crate::progress::access(graph, fluencies, &Default::default());
+    let mut view = access.planning_graph(graph).into_owned();
+    view.state.known = access.ready;
     view.state
         .unknown
         .retain(|id| !view.state.known.contains(id));
@@ -490,6 +491,7 @@ mod tests {
             relevance: 1.0,
             provenance: Provenance::Llm,
             gradable: true,
+            checkpoints: vec![],
         }
     }
 

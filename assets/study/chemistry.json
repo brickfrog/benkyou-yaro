@@ -12,12 +12,17 @@
       "kind": "concept",
       "probe": "What quantity does g/mol measure?",
       "goals": [
-        "Distinguish mass from amount."
+        "Distinguish mass from amount.",
+        "Recall the unit for molar mass."
       ],
       "cost_minutes": 4,
       "relevance": 1,
       "provenance": "user",
-      "gradable": false
+      "gradable": false,
+      "checkpoints": [
+        "meaning",
+        "units"
+      ]
     },
     {
       "id": "to-mass",
@@ -38,12 +43,17 @@
       "kind": "concept",
       "probe": "Convert a measured mass into moles.",
       "goals": [
-        "Choose the reciprocal factor to cancel g."
+        "Convert a mass to an amount.",
+        "Choose the factor that cancels grams."
       ],
       "cost_minutes": 4,
       "relevance": 1,
       "provenance": "user",
-      "gradable": false
+      "gradable": false,
+      "checkpoints": [
+        "reverse-co2",
+        "choose-factor"
+      ]
     },
     {
       "id": "explain",
