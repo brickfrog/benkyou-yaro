@@ -396,6 +396,15 @@ impl Course {
         let mut ids = BTreeSet::new();
         let mut codes = BTreeSet::new();
         let mut covered = BTreeSet::new();
+        // A whole table may be imported as drills. Only a drill sharing
+        // a topic with a program could be marked diagnostic, so avoid
+        // scanning the course for every imported row.
+        let code_topics: BTreeSet<_> = self
+            .items
+            .iter()
+            .filter(|i| matches!(i.format, Format::Code { .. }))
+            .map(|i| &i.node)
+            .collect();
         for item in &self.items {
             if !nodes.contains(&item.node) {
                 return Err(format!("{}: unknown topic {}", item.id, item.node));
@@ -411,6 +420,7 @@ impl Course {
                 covered.insert(&item.node);
             }
             if matches!(item.format, Format::Fluency { .. })
+                && code_topics.contains(&item.node)
                 && super::engine::diagnostic(self, item)
             {
                 return Err(format!(

@@ -212,10 +212,18 @@ Choose **Paste pairs**. Paste text or load a UTF-8 file and select **Preview
 questions** to see the count and first three pairs. You can override detection
 in **Text format**. The terminal uses the same parser for `init` and `add`.
 
+Open **Answer matching & timing** before importing if capitalization
+matters, or to turn every row into a timed drill. For example, put
+`Cobalt :: Co` and `Potassium :: K` on separate lines in `symbols.txt`.
+Choose **Match capitalization** to distinguish `Co` from `CO`. For a
+three-second target, choose **Fluency drills** and enter `3000` milliseconds.
+Leave the practice type on **Spaced recall** for ordinary review.
+
 ```sh
 benkyou init vocab --pairs export.txt --format anki
 benkyou add vocab --pairs notes.md --format markdown --preview
 benkyou add vocab --pairs notes.md --format markdown
+benkyou init symbols --pairs symbols.txt --case-sensitive --target-ms 3000
 ```
 
 | Format | Input |

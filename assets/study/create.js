@@ -10,6 +10,18 @@ function listField(label, choices) {
   const input = h("select", {}, ...choices.map(([key, value]) => h("option", { value: key }, value)));
   return { input, wrapper: h("label", { class: "field" }, label, input) };
 }
+function answerMatching() {
+  return listField("Answer matching", [
+    ["loose", "Ignore capitalization"],
+    ["exact", "Match capitalization"],
+  ]);
+}
+function drillTarget() {
+  return field("Target time in milliseconds", {
+    type: "number", required: true, min: 100, max: 60000, value: 3000,
+    help: "Allow time to type. Aim for four correct timed answers in five tries and a median at or below this time.",
+  });
+}
 
 // Populate this only when a code question is chosen. No runner is needed
 // to browse the bundled problems or the learner's own exercise bank.
@@ -99,10 +111,7 @@ function editorRow() {
       tabs[k] = {
         [k === "fluency" ? "fluency" : "recall"]: {
           answers: multi("Accepted answers", "One answer per line."),
-          case_sensitive: listField("Answer matching", [
-            ["loose", "Ignore capitalization"],
-            ["exact", "Match capitalization"],
-          ]),
+          case_sensitive: answerMatching(),
         },
         choice: {
           choices: multi(
@@ -135,12 +144,7 @@ function editorRow() {
           node: primary("Exercise concept ID", { help: "Must match the identifier in the exercise." }),
         },
       }[k];
-      if (k === "fluency") {
-        tabs[k].target_ms = primary("Target time in milliseconds", {
-          type: "number", min: 100, max: 60000, value: 3000,
-          help: "Allow time to type. Aim for four correct timed answers in five tries and a median at or below this time.",
-        });
-      }
+      if (k === "fluency") tabs[k].target_ms = drillTarget();
       if (k === "code") picker = problemPicker(tabs[k], prompt.input);
     }
     holder.replaceChildren(...Object.values(tabs[k]).map((f) => f.wrapper));
@@ -254,7 +258,38 @@ function createDialog(initial = "pairs", existing = null) {
     type: "file", accept: ".txt,.csv,.tsv,.md,.markdown,text/plain,text/csv",
   });
   const preview = h("div", { class: "text-preview", "aria-live": "polite", hidden: true });
-  const textData = () => ({ pairs: pairs.input.value, format: format.input.value });
+  const style = listField("Practice type", [["recall", "Spaced recall"], ["fluency", "Fluency drills"]]);
+  const matching = answerMatching();
+  const timing = drillTarget();
+  const summary = text("", "Answer matching & timing");
+  const settings = h("details", { class: "import-settings" },
+    h("summary", {}, summary, icon("down")),
+    div("stack compact", div("import-options", style.wrapper, matching.wrapper), timing.wrapper));
+  function grading() {
+    const timed = style.input.value === "fluency";
+    timing.wrapper.hidden = timing.input.disabled = !timed;
+    const custom = [];
+    if (timed) custom.push("Fluency drills");
+    if (matching.input.value === "exact") custom.push("Match capitalization");
+    summary.textContent = custom.length ? custom.join(" · ") : "Answer matching & timing";
+  }
+  grading();
+  function textData() {
+    const data = {
+      pairs: pairs.input.value,
+      format: format.input.value,
+      case_sensitive: matching.input.value === "exact",
+    };
+    if (!timing.input.disabled) {
+      if (!timing.input.validity.valid) {
+        settings.open = true;
+        timing.input.focus();
+        throw new Error("Choose a whole number of milliseconds from 100 to 60000.");
+      }
+      data.target_ms = timing.input.valueAsNumber;
+    }
+    return data;
+  }
   let version = 0;
   function resetPreview() {
     version++;
@@ -263,14 +298,21 @@ function createDialog(initial = "pairs", existing = null) {
   }
   pairs.input.addEventListener("input", resetPreview);
   format.input.addEventListener("change", resetPreview);
+  settings.addEventListener("input", () => {
+    grading();
+    resetPreview();
+  });
   async function previewText() {
     resetPreview();
     const request = version;
     try {
       const result = await api("preview-text", textData());
       if (request !== version || !d.open) return;
+      const first = result.items[0];
+      const rule = first.kind === "fluency" ? "Fluency drills · " + drillTime(first.target_ms) : "Spaced recall";
       preview.replaceChildren(
         h("strong", {}, plural(result.count, "question") + (result.count > 3 ? " · First 3 shown" : "")),
+        para("small muted", rule, first.case_sensitive && " · Match capitalization"),
         ...result.items.map((item) =>
           div("", para("pre", item.prompt), para("small pre muted", "Answer · " + item.answers[0]))
         )
@@ -354,7 +396,7 @@ function createDialog(initial = "pairs", existing = null) {
     const heading = existing ? para("muted", "Add to " + existing.target) : name.wrapper;
     if (mode === "course") fields.replaceChildren(file.wrapper, ...(existing ? [] : [warning, start.wrapper]));
     else if (mode === "build") fields.replaceChildren(heading, rows, add);
-    else fields.replaceChildren(heading, textOptions, pairs.wrapper, check, preview);
+    else fields.replaceChildren(heading, textOptions, pairs.wrapper, settings, check, preview);
   }
   pick(initial);
   const submit = h(

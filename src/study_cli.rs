@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 const ANKI_MODES: &[&str] = &["--push", "--pull", "--use-anki", "--local"];
+const TEXT_OPTIONS: &[&str] = &["--format", "--case-sensitive", "--target-ms"];
 const SETTINGS: &[&str] = &["--size", "--minutes", "--mode", "--image", "--topic"];
 const SWITCHES: &[&str] = &[
     "--preview",
@@ -43,7 +44,8 @@ impl Args {
                 continue;
             }
             let valid = match cmd {
-                "add" => matches!(name, "--from" | "--pairs" | "--format" | "--preview"),
+                "add" | "init" if TEXT_OPTIONS.contains(&name) => true,
+                "add" => matches!(name, "--from" | "--pairs" | "--preview"),
                 "anki" => ANKI_MODES.contains(&name) || matches!(name, "--deck" | "--anki-addr"),
                 "export" => name == "--bundle",
                 "init" => matches!(
@@ -51,7 +53,6 @@ impl Args {
                     "--sample"
                         | "--from"
                         | "--pairs"
-                        | "--format"
                         | "--title"
                         | "--bundle"
                         | "--container"
@@ -80,6 +81,7 @@ impl Args {
                 return Err(format!("{cmd}: unknown option {name}"));
             }
             let value = if SWITCHES.contains(&name)
+                || name == "--case-sensitive"
                 || (cmd == "anki" && ANKI_MODES.contains(&name))
                 || (cmd == "export" && name == "--bundle")
             {
@@ -93,8 +95,10 @@ impl Args {
                 return Err(format!("duplicate {name}"));
             }
         }
-        if parsed.has("--format") && !parsed.has("--pairs") {
-            return Err("--format applies to --pairs FILE".into());
+        if !parsed.has("--pairs") {
+            if let Some(name) = TEXT_OPTIONS.iter().find(|name| parsed.has(name)) {
+                return Err(format!("{name} applies to --pairs FILE"));
+            }
         }
         Ok(parsed)
     }
@@ -163,8 +167,21 @@ impl Args {
                 .map_err(|_| "--format expects auto, pairs, csv, tsv, markdown or anki")?,
             None => study::TextFormat::Auto,
         };
+        let options = study::TextOptions {
+            format,
+            case_sensitive: self.has("--case-sensitive"),
+            target_ms: self
+                .get("--target-ms")
+                .map(|ms| {
+                    ms.parse()
+                        .map_err(|_| "--target-ms needs a whole number of milliseconds")
+                })
+                .transpose()?,
+        };
         let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
-        Course::from_text(title, &text, format).map_err(|e| format!("{file}: {e}"))
+        options
+            .course(title, &text)
+            .map_err(|e| format!("{file}: {e}"))
     }
     fn init(&self, runner: &Runner) -> Result<String, String> {
         let name = self.goal()?;

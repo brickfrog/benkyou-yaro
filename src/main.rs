@@ -37,6 +37,8 @@ USAGE
       Start a new set. Use samples to list starters or schema --study for an example.
       With --pairs FILE, init and add accept --format auto|pairs|csv|tsv|markdown|anki.
       Use prompt :: answer, quoted tables, Markdown Q/A or cloze, or Anki text notes.
+      Add --case-sensitive to require matching capitalization. Use --target-ms 3000
+      to import each row as a timed drill (100–60000 ms).
 
   benkyou add <goal> (--from ITEMS.json | --pairs FILE) [--preview]
       Append questions without replacing existing material, notes or progress.

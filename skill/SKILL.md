@@ -82,8 +82,11 @@ Use `benkyou schema --study --sample chemistry` for a working course and
 `tsv`, `markdown`, `anki` or `pairs` to override detection. Markdown accepts
 `Q:` and `A:` lines and numbered cloze deletions. Choose a text export
 for Anki material. Media and prior grades stay outside the import.
-For a structured course,
-write JSON with `goal`, `nodes`, `edges` and `items`, then use
+With `--pairs`, use `--case-sensitive` for meaningful capitalization and
+`--target-ms 3000` to turn every row into a three-second fluency drill.
+Omit the time for spaced recall. These options work with `add` too.
+
+For a structured course, write JSON with `goal`, `nodes`, `edges` and `items`, then use
 `benkyou init NAME --from FILE`. `state` is optional.
 
 Plan backward from a real performance. A novice may benefit from a short

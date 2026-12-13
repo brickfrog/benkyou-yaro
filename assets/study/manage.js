@@ -55,7 +55,7 @@ function editQuestion(item, save) {
       if (item.kind === "fluency")
         fields.push(para("small muted", "Target " + drillTime(item.target_ms) + ". Add a new drill to train at a different speed."));
       lines("answers", "Accepted answers");
-      const match = listField("Answer matching", [["loose", "Ignore capitalization"], ["exact", "Match capitalization"]]);
+      const match = answerMatching();
       match.input.value = item.case_sensitive ? "exact" : "loose";
       fields.push(match.wrapper);
       changes.push((next) => { next.case_sensitive = match.input.value === "exact"; });

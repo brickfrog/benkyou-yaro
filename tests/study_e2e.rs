@@ -1222,6 +1222,61 @@ fn text_import_preview_never_appends_partial_material() {
 }
 
 #[test]
+fn import_rules_apply_to_each_question_without_rewriting_earlier_answers() {
+    let l = Learner::new();
+    let text = l.root().join("notes.csv");
+    let file = text.to_str().unwrap();
+    fs::write(&text, "Front,Back\nCobalt,Co\nCalcium,Ca\n").unwrap();
+    for ms in ["99", "60001", "1.5"] {
+        l.error(&["init", "symbols", "--pairs", file, "--target-ms", ms]);
+        assert!(!l.goal("symbols").exists());
+    }
+    l.error(&[
+        "init",
+        "symbols",
+        "--sample",
+        "chemistry",
+        "--case-sensitive",
+    ]);
+    l.error(&["init", "symbols", "--from", file, "--target-ms", "2000"]);
+    l.error(&["next", "symbols", "--case-sensitive"]);
+    l.ok(&["init", "symbols", "--pairs", file, "--case-sensitive"]);
+    let q = l.ok(&["next", "symbols"]);
+    assert_eq!(q["prompt"]["case_sensitive"], true);
+    let answer = l.ok(&["next", "symbols", "--answer", "CO"]);
+    assert_eq!(answer["credit"]["score"], 0.);
+    fs::write(&text, "Front,Back\nSodium,Na\nPotassium,K\n").unwrap();
+    let args = [
+        "add",
+        "symbols",
+        "--pairs",
+        file,
+        "--target-ms",
+        "2200",
+        "--case-sensitive",
+    ];
+    let before = fs::read(l.goal("symbols")).unwrap();
+    let mut preview = args.to_vec();
+    preview.push("--preview");
+    assert_eq!(l.ok(&preview)["added_items"], 2);
+    assert_eq!(fs::read(l.goal("symbols")).unwrap(), before);
+    l.ok(&args);
+    let course = l.ok(&["export", "symbols"]);
+    assert_eq!(course["items"][0]["kind"], "recall");
+    for i in 2..4 {
+        let item = &course["items"][i];
+        assert_eq!(item["kind"], "fluency");
+        assert_eq!(item["target_ms"], 2200);
+        assert_eq!(item["case_sensitive"], true);
+        assert_eq!(course["nodes"][i]["id"], item["node"]);
+        assert_eq!(course["nodes"][i]["kind"], "tool");
+        assert_eq!(course["nodes"][i]["gradable"], true);
+    }
+    assert_eq!(l.ok(&["next", "symbols"])["credit"], answer["credit"]);
+    assert_eq!(l.ok(&["agenda", "symbols"])["needs_practice"], json!([]));
+}
+
+#[test]
 fn a_portable_course_rechecks_exact_bytes_for_a_new_learner() {
     if support::sandbox().is_none() {
         return;

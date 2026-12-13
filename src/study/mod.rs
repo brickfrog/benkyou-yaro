@@ -23,7 +23,7 @@ pub use cards::{anki, CardSync};
 pub use coding::Runner;
 pub(crate) use engine::recover_pending;
 pub use engine::{act, check_focus, notebook, overview, topics};
-pub use import::TextFormat;
+pub use import::{TextFormat, TextOptions};
 pub use material::{valid_name, Course, Format, Item};
 pub use placement::placement;
 pub use planner::ConceptPlan;

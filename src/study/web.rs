@@ -2,7 +2,7 @@
 //! single explicit file the user supplied at launch, never an arbitrary path.
 use super::{
     act, notebook, overview, sample, samples, valid_name, Action, Addition, Course, Options,
-    Request, Runner, TextFormat,
+    Request, Runner, TextOptions,
 };
 use crate::serve::{Request as Http, Response, ShutdownHandle};
 use crate::store;
@@ -76,13 +76,13 @@ enum Add {
 #[derive(Deserialize)]
 struct ImportText {
     pairs: String,
-    #[serde(default)]
-    format: TextFormat,
+    #[serde(flatten)]
+    options: TextOptions,
 }
 
 impl ImportText {
     fn course(self, title: &str) -> Result<Course, String> {
-        Course::from_text(title, &self.pairs, self.format)
+        self.options.course(title, &self.pairs)
     }
 }
 

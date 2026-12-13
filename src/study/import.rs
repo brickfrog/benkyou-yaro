@@ -1,5 +1,5 @@
-//! Text notes become ordinary editable recall items. Parsing completes
-//! before the course or a single new item can be written.
+//! Text notes become editable recall items or timed drills. Parsing
+//! completes before the course or a single new item can be written.
 mod table;
 
 use super::{Course, Format, Item};
@@ -17,6 +17,16 @@ pub enum TextFormat {
     Tsv,
     Markdown,
     Anki,
+}
+
+/// Apply the same grading rules to every row, including expanded cloze
+/// groups. Preview, create and append all go through this parser.
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(default)]
+pub struct TextOptions {
+    pub format: TextFormat,
+    pub case_sensitive: bool,
+    pub target_ms: Option<u32>,
 }
 
 impl TextFormat {
@@ -96,7 +106,9 @@ impl Notes {
         // A short cloze note can fan out into many almost-identical prompts.
         self.bytes += card.prompt.len()
             + card.answer.len()
-            + card.explanation.as_ref().map_or(0, String::len);
+            + card.hint.as_ref().map_or(0, String::len)
+            + card.explanation.as_ref().map_or(0, String::len)
+            + card.source.as_ref().map_or(0, String::len);
         if self.bytes > 32 * 1024 * 1024 || self.cards.len() >= 50_000 {
             return Err("split these notes into smaller sets (up to 50,000 questions and 32 MiB of expanded text)".into());
         }
@@ -257,7 +269,25 @@ impl Course {
         Self::from_text(title, text, TextFormat::Auto)
     }
 
-    pub fn from_text(title: &str, text: &str, mut format: TextFormat) -> Result<Self, String> {
+    pub fn from_text(title: &str, text: &str, format: TextFormat) -> Result<Self, String> {
+        TextOptions {
+            format,
+            ..Default::default()
+        }
+        .course(title, text)
+    }
+}
+
+impl TextOptions {
+    pub fn course(self, title: &str, text: &str) -> Result<Course, String> {
+        let Self {
+            mut format,
+            case_sensitive,
+            target_ms,
+        } = self;
+        if target_ms.is_some_and(|ms| !(100..=60_000).contains(&ms)) {
+            return Err("choose a target time of 100 to 60000 milliseconds".into());
+        }
         let text = text
             .trim_start_matches('\u{feff}')
             .replace("\r\n", "\n")
@@ -281,13 +311,17 @@ impl Course {
             nodes.push(Node {
                 id: id.clone(),
                 title: card.prompt.chars().take(60).collect(),
-                kind: Kind::Fact,
+                kind: if target_ms.is_some() {
+                    Kind::Tool
+                } else {
+                    Kind::Fact
+                },
                 probe: card.prompt.clone(),
                 goals: vec![],
                 relevance: 1.,
                 cost_minutes: 1,
                 provenance: Provenance::User,
-                gradable: false,
+                gradable: target_ms.is_some(),
                 checkpoints: vec![],
             });
             items.push(Item {
@@ -298,13 +332,20 @@ impl Course {
                 hint: card.hint,
                 explanation: card.explanation,
                 source: card.source,
-                format: Format::Recall {
-                    answers: vec![card.answer],
-                    case_sensitive: false,
+                format: match target_ms {
+                    Some(target_ms) => Format::Fluency {
+                        answers: vec![card.answer],
+                        target_ms,
+                        case_sensitive,
+                    },
+                    None => Format::Recall {
+                        answers: vec![card.answer],
+                        case_sensitive,
+                    },
                 },
             });
         }
-        let course = Self {
+        let course = Course {
             graph: Graph {
                 goal: Goal {
                     id: "custom".into(),

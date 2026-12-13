@@ -198,6 +198,36 @@ async function noteFiles(p) {
   console.log("PASS UTF-8 file import, preview validation and grouped cloze");
 }
 
+async function importDrills(p) {
+  await click(p, "New study set");
+  await p.getByLabel("Set name").fill("Symbols");
+  await p.getByLabel("Questions and answers").fill("Cobalt :: Co\nPotassium :: K");
+  await p.getByText("Answer matching & timing", { exact: true }).click();
+  await p.getByLabel("Practice type").selectOption("fluency");
+  await p.getByLabel("Answer matching").selectOption("exact");
+  await p.getByLabel("Target time").fill("0");
+  await click(p, "Preview questions");
+  await ready(p, ".form-error:not([hidden])");
+  await p.getByLabel("Target time").fill("3000");
+  await click(p, "Preview questions");
+  await ready(p, ".text-preview");
+  assert.match(await p.innerText(".text-preview"), /2 questions.*Fluency drills.*3 s.*Match capitalization/s);
+  await ensureFits(p);
+  await screenshot(p, "import-drills");
+  await click(p, "Create & study");
+  await ready(p, "#drill-status[data-start]");
+  await p.fill("#answer", "CO");
+  const result = await press(p, "answer", "Check answer");
+  assert.equal(result.credit.score, 0);
+  assert.equal(result.credit.drill.target_ms, 3000);
+  assert.equal(result.credit.drill.timed_correct, 0);
+  await press(p, "continue", "Continue");
+  assert.equal(await p.innerText(".prompt"), "Potassium");
+  await click(p, "All sets");
+  await ready(p, ".goal-row");
+  console.log("PASS timed table import, preview, strict case and drill rotation");
+}
+
 async function drills(p) {
   await click(p, "New study set");
   await click(p, "Build a set");
@@ -1034,6 +1064,7 @@ async function main() {
     await ankiHandoff(p);
     await drills(p);
     await noteFiles(p);
+    await importDrills(p);
     await pickTask(p);
     await click(p, "Close study room");
     await p.locator("dialog").getByRole("button", { name: "Close study room", exact: true }).click();

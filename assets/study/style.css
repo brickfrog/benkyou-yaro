@@ -315,6 +315,7 @@ input[type=radio] { accent-color: var(--green); }
 #drill-status { font-weight: 600; }
 .import-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr)); gap: 12px; }
 .import-options .field, .import-options input { min-width: 0; max-width: 100%; }
+.import-settings[open] summary { margin-bottom: 14px; }
 .text-preview { padding: 14px; background: #f3f6ef; border-radius: 12px; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
 .text-preview > div { margin-top: 10px; }
 .bundle-warning { padding: 16px; font-size: .92rem; border-radius: 12px; color: #764c1b; background: #fcf3d9; }

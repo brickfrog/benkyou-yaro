@@ -40,6 +40,8 @@ The examples below use that shorter command.
 Choose **New study set**. Paste questions, load a notes file or use **Build a
 set** to mix activities. The [text importer](docs/STUDY.md#bring-your-own-notes)
 previews pairs, CSV, TSV, Markdown Q&A, cloze notes and Anki text exports.
+Open **Answer matching & timing** to require exact capitalization or
+turn a whole table into timed drills.
 Use **Import JSON** for linked courses. For a quick set in the terminal,
 start with a text file.
 
