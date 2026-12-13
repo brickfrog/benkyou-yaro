@@ -2,6 +2,9 @@
 //! Exercise identity is the gated digest. A study item keeps its authored id
 //! across wording changes. Only the local session draft needs the raw answer.
 
+mod drill;
+pub use drill::Drill;
+
 use crate::exercise::Guidance;
 use crate::fsrs::{Memory, Rating};
 use crate::graph::{EdgeType, Graph, Kind, Node, NodeId};
@@ -46,6 +49,8 @@ pub struct Review {
     pub memory: Option<Memory>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rating: Option<Rating>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drill: Option<Drill>,
 }
 
 fn is_zero(days: &u8) -> bool {
@@ -54,7 +59,10 @@ fn is_zero(days: &u8) -> bool {
 
 impl Review {
     pub fn independent(&self) -> bool {
-        self.score == 1.0 && !self.assisted && self.source != Source::Diagnostic
+        self.score == 1.0
+            && !self.assisted
+            && self.source != Source::Diagnostic
+            && self.drill.is_none_or(|d| d.fluent)
     }
 
     pub fn due(&self) -> Option<i64> {
@@ -144,6 +152,7 @@ impl Review {
             implicit_days: 0,
             memory: None,
             rating: None,
+            drill: None,
         })
     }
 }
@@ -161,6 +170,8 @@ pub struct Credit {
     pub due_day: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rating: Option<Rating>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drill: Option<Drill>,
 }
 
 /// A successful synthesis can move a nearby review once by a fraction of
@@ -379,7 +390,9 @@ pub fn apply(
             .history
             .push(review.clone());
     } else if !duplicate {
-        if matches!(review.source, Source::Checked | Source::SelfRated) {
+        if let Some(drill) = review.drill {
+            review.drill = Some(drill.measure(&review, old));
+        } else if matches!(review.source, Source::Checked | Source::SelfRated) {
             review.schedule(last_for(f, node, &review.item));
         }
         let previously_proven = old.is_some_and(|r| proven(r, &cfg));
@@ -422,15 +435,20 @@ pub fn apply(
     }
     let entry = &f[node];
     let demonstrated = satisfied(graph, f, node, &cfg);
-    let due_day = last_for(f, node, &review.item)
-        .and_then(Review::due)
-        .or_else(|| {
-            (demonstrated && review.source != Source::Diagnostic).then(|| {
-                review
-                    .day
-                    .saturating_add(sched::due_in(entry, review.day, &cfg))
+    let drill = last_for(f, node, &review.item).and_then(|r| r.drill);
+    let due_day = if let Some(drill) = drill {
+        (!drill.fluent).then_some(review.day)
+    } else {
+        last_for(f, node, &review.item)
+            .and_then(Review::due)
+            .or_else(|| {
+                (demonstrated && review.source != Source::Diagnostic).then(|| {
+                    review
+                        .day
+                        .saturating_add(sched::due_in(entry, review.day, &cfg))
+                })
             })
-        });
+    };
     Ok(Credit {
         node: node.to_owned(),
         score: review.score,
@@ -442,6 +460,7 @@ pub fn apply(
         assisted: review.assisted,
         due_day,
         rating: review.rating,
+        drill,
     })
 }
 
@@ -477,6 +496,7 @@ mod tests {
             implicit_days: 0,
             memory: None,
             rating: None,
+            drill: None,
         }
     }
 

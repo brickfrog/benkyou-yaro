@@ -102,7 +102,7 @@ pub type Fluencies = BTreeMap<NodeId, Fluency>;
 /// time alone, which is the honest reading of "spacing turned off".
 pub fn due_in(f: &Fluency, now_days: i64, cfg: &SchedConfig) -> i64 {
     if let Some(last) = crate::progress::latest_attempt(f) {
-        if last.interval.is_some() {
+        if last.interval.is_some() || last.drill.is_some() {
             let mut seen = std::collections::BTreeSet::new();
             // Keep the latest date for each question. An answer on one
             // prompt does not postpone a different prompt on the topic.
@@ -111,10 +111,16 @@ pub fn due_in(f: &Fluency, now_days: i64, cfg: &SchedConfig) -> i64 {
                 .iter()
                 .rev()
                 .filter(|r| seen.insert(&r.item))
-                .filter_map(crate::progress::Review::due)
+                .filter_map(|r| {
+                    r.drill
+                        .map_or_else(|| r.due(), |d| (!d.fluent).then_some(r.day))
+                })
                 .min()
             {
                 return due.saturating_sub(now_days);
+            }
+            if last.drill.is_some_and(|d| d.fluent) {
+                return i64::MAX;
             }
         }
         if !last.independent() {

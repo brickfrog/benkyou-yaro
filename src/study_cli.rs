@@ -53,7 +53,12 @@ impl Args {
                         || (SWITCHES.contains(&name) && !matches!(name, "--no-open" | "--preview"))
                         || matches!(
                             name,
-                            "--answer" | "--rate" | "--revision" | "--draft" | "--note"
+                            "--answer"
+                                | "--response-ms"
+                                | "--rate"
+                                | "--revision"
+                                | "--draft"
+                                | "--note"
                         )
                 }
                 _ => false,
@@ -167,6 +172,13 @@ impl Args {
         let mut req = Request::new(choices.pop().unwrap_or(Action::Open));
         req.revision = self.get("--revision");
         req.options = self.options()?;
+        req.edits.response_ms = self
+            .get("--response-ms")
+            .map(|t| {
+                t.parse::<u32>()
+                    .map_err(|_| "--response-ms expects a positive whole number of milliseconds")
+            })
+            .transpose()?;
         req.edits.draft = self.get("--draft");
         req.edits.note = self.get("--note");
         req.edits.starred = match (self.has("--star"), self.has("--unstar")) {

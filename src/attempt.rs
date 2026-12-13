@@ -212,6 +212,7 @@ impl Attempt {
             implicit_days: 0,
             memory: None,
             rating: None,
+            drill: None,
         })
     }
 

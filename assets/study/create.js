@@ -68,6 +68,7 @@ function editorRow() {
     { "aria-label": "Question type" },
     ...Object.entries({
       recall: "Short answer",
+      fluency: "Fluency drill",
       choice: "Multiple choice",
       number: "Calculation",
       sequence: "Put in order",
@@ -96,7 +97,7 @@ function editorRow() {
       const multi = (label, help) => field(label, { area: true, required: true, rows: 3, help });
       const primary = (label, attrs = {}) => field(label, { required: true, ...attrs });
       tabs[k] = {
-        recall: {
+        [k === "fluency" ? "fluency" : "recall"]: {
           answers: multi("Accepted answers", "One answer per line."),
           case_sensitive: listField("Answer matching", [
             ["loose", "Ignore capitalization"],
@@ -134,6 +135,12 @@ function editorRow() {
           node: primary("Exercise concept ID", { help: "Must match the identifier in the exercise." }),
         },
       }[k];
+      if (k === "fluency") {
+        tabs[k].target_ms = primary("Target time in milliseconds", {
+          type: "number", min: 100, max: 60000, value: 3000,
+          help: "Allow time to type. Aim for four correct timed answers in five tries and a median at or below this time.",
+        });
+      }
       if (k === "code") picker = problemPicker(tabs[k], prompt.input);
     }
     holder.replaceChildren(...Object.values(tabs[k]).map((f) => f.wrapper));
@@ -190,7 +197,8 @@ function editorRow() {
           .filter(Boolean);
     }
     if (k === "choice") values.answer = values.choices[0];
-    if (k === "recall") values.case_sensitive = values.case_sensitive === "exact";
+    if (k === "recall" || k === "fluency") values.case_sensitive = values.case_sensitive === "exact";
+    if (k === "fluency") values.target_ms = Number(values.target_ms);
     if (k === "sequence") values.separator = { space: " ", none: "", arrow: " → " }[values.separator];
     if (k === "number") {
       values.value = Number(values.value);
@@ -212,12 +220,12 @@ function editorRow() {
       node: {
         id: node,
         title: [...question].slice(0, 70).join(""),
-        kind: k === "self" || k === "code" ? "skill" : "concept",
+        kind: k === "fluency" ? "tool" : k === "self" || k === "code" ? "skill" : "concept",
         probe: question,
         cost_minutes: k === "code" ? 10 : 2,
         relevance: 1,
         provenance: "user",
-        gradable: k === "code",
+        gradable: k === "code" || k === "fluency",
       },
       items,
     };

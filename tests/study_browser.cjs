@@ -162,6 +162,61 @@ async function drafts(p, browser) {
   console.log("PASS latest edit, autosave, pause, resume, IME, notebook, stale tab, brief");
 }
 
+async function drills(p) {
+  await click(p, "New study set");
+  await click(p, "Build a set");
+  await p.getByLabel("Set name").fill("Fast kana");
+  await p.getByLabel("Question type").selectOption("fluency");
+  await p.getByLabel("Prompt", { exact: true }).fill("Read ね in romaji");
+  await p.getByLabel("Accepted answers").fill("ne");
+  await p.getByLabel("Target time").fill("60000");
+  await click(p, "Create & study");
+  await ready(p, "#drill-status[data-start]");
+  await ensureFits(p);
+  await screenshot(p, "drill");
+  await click(p, "Pause session");
+  await click(p, "Resume");
+  await ready(p, "#drill-status:not([data-start])");
+  await p.fill("#answer", "ne");
+  let mark = await press(p, "answer", "Check answer");
+  assert.equal(mark.credit.drill.response_ms, null);
+  await press(p, "continue", "Continue");
+  await ready(p, "#drill-status[data-start]");
+  await p.fill("#answer", "ne");
+  await saved(p);
+  await p.reload();
+  await ready(p, "#drill-status:not([data-start])");
+  assert.equal(await p.inputValue("#answer"), "ne");
+  mark = await press(p, "answer", "Check answer");
+  assert.equal(mark.credit.drill.response_ms, null);
+  await press(p, "continue", "Continue");
+  await p.locator("#answer").dispatchEvent("paste");
+  await p.fill("#answer", "ne");
+  mark = await press(p, "answer", "Check answer");
+  assert.equal(mark.credit.drill.response_ms, null);
+  for (let i = 1; i <= 4; i++) {
+    await press(p, "continue", "Continue");
+    await ready(p, "#drill-status[data-start]");
+    await p.fill("#answer", "ne");
+    const input = p.locator("#answer");
+    await input.dispatchEvent("compositionstart");
+    await input.press("Enter");
+    await input.dispatchEvent("compositionend");
+    assert(await p.isVisible("#answer"));
+    mark = await action(p, "answer", () => input.press("Enter"));
+    assert(mark.credit.drill.response_ms > 0);
+    assert.equal(mark.credit.drill.timed_correct, i);
+    assert.equal(mark.credit.demonstrated, i === 4);
+  }
+  assert.match(await p.innerText(".feedback"), /Retired from regular practice/);
+  const done = await press(p, "continue", "Continue");
+  assert.equal(done.phase, "summary");
+  assert.equal(done.inventory.due, 0);
+  await click(p, "All sets");
+  await ready(p, ".starter");
+  console.log("PASS timed drills, pause, paste, reload, composition, accuracy and retirement");
+}
+
 async function build(p) {
   await click(p, "New study set");
   await click(p, "Build a set");
@@ -761,6 +816,7 @@ async function main() {
     await management(p);
     await placement(p);
     await agenda(p);
+    await drills(p);
     await click(p, "Close study room");
     await p.locator("dialog").getByRole("button", { name: "Close study room", exact: true }).click();
     await ready(p, ".closed");

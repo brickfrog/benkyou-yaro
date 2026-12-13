@@ -1,6 +1,7 @@
 const kinds = {
   lesson: "Worked example",
   recall: "Recall",
+  fluency: "Fluency drill",
   choice: "Multiple choice",
   number: "Calculation",
   sequence: "Put in order",
@@ -202,6 +203,33 @@ function sequence(p, draft) {
     value: () => (picked.length === p.parts.length ? value() : ""),
   };
 }
+function drillTime(ms) {
+  return (ms / 1000).toLocaleString(undefined, { maximumFractionDigits: 3 }) + " s";
+}
+function drillInfo(p) {
+  return div(
+    "drill-info",
+    div("spread", h("strong", {}, "Target " + drillTime(p.target_ms)),
+      text("small", "Timed passes · " + (p.drill?.timed_correct || 0) + "/5")),
+    para("small muted", "Aim for 4 correct in 5 tries with a median at or below the target."),
+    h("p", { id: "drill-status", class: "small", role: "status" })
+  );
+}
+function stopDrill() {
+  const status = $("drill-status");
+  if (!status) return;
+  delete status.dataset.start;
+  status.textContent = "Untimed practice. Answer and continue for a fresh round.";
+}
+function startDrill(p) {
+  const status = $("drill-status");
+  if (!status) return;
+  if (document.hidden || !p.timed_start) return stopDrill();
+  status.textContent = "Timing this answer";
+  status.dataset.start = String(performance.now());
+  $("answer").addEventListener("paste", stopDrill);
+  $("answer").addEventListener("drop", stopDrill);
+}
 function answerField(s) {
   const p = s.prompt;
   if (p.kind === "choice") return choices(p, s.draft);
@@ -265,6 +293,12 @@ function question(s) {
       );
       return;
     }
+    const start = $("drill-status")?.dataset.start;
+    if (start && !document.hidden) {
+      const ms = Math.max(1, Math.round(performance.now() - Number(start)));
+      if (ms <= 86400000)
+        return act("answer", { answer, edits: { response_ms: ms, elapsed: elapsed() } });
+    }
     return act("answer", { answer });
   };
   const label = p.kind === "self" ? "Compare with rubric" : "Check answer";
@@ -277,6 +311,7 @@ function question(s) {
   reveal.title = "Show the answer now and mark this for review.";
   return div(
     "activity",
+    p.kind === "fluency" && drillInfo(p),
     field.element,
     div("support-line", hintBlock(p), reveal),
     div("actions", skip(), primary(label, check, "check"))
@@ -353,6 +388,14 @@ function feedback(s) {
       ? "Your previous performance still stands."
       : "A checked performance is still needed for this skill.";
   else if (kind === "missed") sub = "Marked for another try.";
+  if (c.drill) {
+    const d = c.drill;
+    const attempt = d.response_ms == null ? "Untimed" : drillTime(d.response_ms);
+    const median = d.median_ms == null ? "" : " · Median " + drillTime(d.median_ms);
+    sub = attempt + median + " · Target " + drillTime(d.target_ms) + ". " +
+      (d.fluent ? "Fluent. Retired from regular practice." :
+        d.timed_correct + " correct timed answers in " + plural(d.samples, "try", "tries") + ". Keep practicing.");
+  }
   if (positive && p.checkpoints && !c.demonstrated)
     sub = p.checkpoints.completed + " of " + p.checkpoints.total + " checks passed. " + sub;
   if (!c.counted) sub = "Already recorded. This submission carries no extra credit.";
@@ -414,6 +457,7 @@ function renderStudy() {
     studyHeader(s, false),
     div("wrap study-layout", div("column", card, para("small reason", p.reason)), sidebar(s))
   );
+  if (p.kind === "fluency" && s.phase === "question") startDrill(p);
 }
 
 window.addEventListener("keydown", (e) => {

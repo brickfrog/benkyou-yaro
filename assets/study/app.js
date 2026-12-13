@@ -135,6 +135,7 @@ function elapsed() {
   return Math.floor(state.elapsed + (state.started ? (performance.now() - state.started) / 1000 : 0));
 }
 function stopTime() {
+  stopDrill();
   if (state.started) state.elapsed += (performance.now() - state.started) / 1000;
   state.started = 0;
 }
@@ -293,6 +294,7 @@ function pause() {
   flush().catch((error) => dialogError(d, error));
 }
 function finish() {
+  stopDrill();
   const d = dialog(
     "Finish this session?",
     div(

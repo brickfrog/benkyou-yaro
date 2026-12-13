@@ -261,6 +261,7 @@ to keep its review history distinct.
 |---|---|---|
 | `lesson` | `body` | Put a worked example here. Reading carries no grade. |
 | `recall` | `answers`, optional `case_sensitive` | A nonempty array of acceptable strings. Unicode NFC and whitespace are normalized. Case is ignored by default. Accents remain meaningful. |
+| `fluency` | `answers`, `target_ms`, optional `case_sensitive` | Short timed recall, from 100 to 60,000 milliseconds. Give each drill a `tool` topic. |
 | `choice` | `choices` and `answer` | Two or more distinct strings. Specify the correct text. Choices shuffle for each presentation. |
 | `number` | `value`, optional `tolerance` and `unit` | Finite numbers. Tolerance is absolute and defaults to zero. Enter the number alone or append the displayed unit exactly. Scientific notation works. Units are never converted. |
 | `sequence` | `parts`, optional `separator` | Give pieces in their correct order. They appear shuffled. The terminal accepts a JSON array or joined text. The separator defaults to a space. |
@@ -273,6 +274,27 @@ prerequisite in `from` to the dependent in `to`. Only `requires` blocks study.
 `helps` gives helpful background priority when other factors tie. A learner
 can still practice the target directly. `encompasses` propagates practice
 credit without proving the other topic.
+
+### Fluency drills
+
+In **Build a set**, choose **Fluency drill** for quick responses such as
+reading kana, typing a keyboard shortcut by name or recalling a product.
+For example, use `{"id":"kana-ne","node":"ne","kind":"fluency","prompt":"ね","answers":["ne"],"target_ms":3000}`.
+Budget enough time for the learner to enter the answer on their device.
+Use another id for a different time target.
+
+Drills rotate between other prompts until you reach the session limit,
+skip the prompt or become fluent. The last five attempts must contain
+at least four independent, correct timed answers, including the last one.
+Their median response time must meet the target. A fluent drill leaves
+the regular queue. You can still choose extra practice and a miss reopens
+the drill. Its timing window is separate from spaced review.
+
+The browser measures from presentation through submission, before saving
+or network time. A hint, paste, dropped text, pause, hidden tab or restored
+prompt blocks timed credit for that attempt. The terminal accepts a measured
+duration via `benkyou next kana --answer ne --response-ms 1350`. Omitting
+the time records an untimed attempt. Timings are for personal practice.
 
 By default, questions on the same topic offer alternative practice. To
 require several outcomes, list one question id per entry in the topic's

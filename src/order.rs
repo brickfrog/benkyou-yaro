@@ -244,6 +244,7 @@ fn study_order(id: &str, count: usize) -> Result<(Value, Value), String> {
         "choose_fields_by_kind":{
             "lesson":{"body":"<one worked example>"},
             "recall":{"answers":["<acceptable answer>","<alternative>"],"case_sensitive":false},
+            "fluency":{"answers":["<brief response>"],"target_ms":3000,"case_sensitive":false},
             "choice":{"choices":["<one>","<two>","<three>"],"answer":"<one>"},
             "number":{"value":1.5,"tolerance":0.01,"unit":"<optional displayed unit>"},
             "sequence":{"parts":["<first>","<second>","<third>"],"separator":" "},
@@ -254,6 +255,7 @@ fn study_order(id: &str, count: usize) -> Result<(Value, Value), String> {
             "Use only formats that fit the subject. Include kind and its fields on each item. Omit unused optional fields.",
             "For new material use a short explanation, an achievable check and a transfer problem. For demonstrated material start with a new application.",
             "Put solutions and rubrics in feedback fields. Keep instructions self-contained and do not hint at the next answer.",
+            "Use fluency for automatic recall only. Give it its own tool node and allow time to type the full answer.",
             "Check every key and unit. Include acceptable spellings when appropriate. Use self for judgments that need a person.",
             "An executable exercise must pass benkyou gate and have a matching concept_id. Request order --kind exercise for its contract.",
             "Use only the listed prerequisites. Preserve the existing ids, notes and prior work."

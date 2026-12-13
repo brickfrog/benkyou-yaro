@@ -148,6 +148,12 @@ fn transact(path: &Path, req: Request, runner: &Runner, day: i64) -> Result<Valu
         }
     }
 
+    if let Some(ms) = req.edits.response_ms {
+        if !matches!(req.action, Action::Answer { .. }) || !(1..=86_400_000).contains(&ms) {
+            return Err("response time requires a drill answer and 1–86400000 milliseconds".into());
+        }
+    }
+    let advances = matches!(req.action, Action::Continue | Action::Skip);
     let start = match req.action {
         Action::New => {
             if log.active.as_ref().is_some_and(|s| s.ended.is_none()) {
@@ -230,7 +236,12 @@ fn transact(path: &Path, req: Request, runner: &Runner, day: i64) -> Result<Valu
             store::save_json(&log_file, &log)?;
         }
     }
-    view(&course, &log, &f, runner, day)
+    let mut response = view(&course, &log, &f, runner, day)?;
+    if response["prompt"]["kind"] == "fluency" && response["phase"] == "question" {
+        // A refresh or resume must not turn an old prompt into a fast answer.
+        response["prompt"]["timed_start"] = json!(start || advances);
+    }
+    Ok(response)
 }
 
 impl Session {
@@ -344,6 +355,9 @@ impl Context<'_> {
         let question = turn.phase == Phase::Question;
         let lesson = matches!(item.format, Format::Lesson { .. });
         let code = matches!(item.format, Format::Code { .. });
+        if edits.response_ms.is_some() && !matches!(item.format, Format::Fluency { .. }) {
+            return Err("response time is only available on a fluency drill".into());
+        }
         if let Some(note) = edits.note {
             if note.trim().is_empty() {
                 self.book.notes.remove(&item.id);
@@ -393,6 +407,12 @@ impl Context<'_> {
             implicit_days: 0,
             memory: None,
             rating: None,
+            drill: match item.format {
+                Format::Fluency { target_ms, .. } => {
+                    Some(progress::Drill::new(target_ms, edits.response_ms))
+                }
+                _ => None,
+            },
         };
         let review = match action {
             Action::Save => None,
@@ -648,6 +668,11 @@ fn view(
             json!({"completed":progress::completed(node,f),"total":node.checkpoints.len()});
     }
     prompt["reason"] = json!(turn.reason);
+    if let Format::Fluency { target_ms, .. } = item.format {
+        prompt["drill"] = json!(progress::last_for(f, &item.node, &item.key())
+            .and_then(|r| r.drill)
+            .filter(|d| d.target_ms == target_ms));
+    }
     if turn.phase == Phase::Question && turn.spelling_check {
         prompt["spelling_check"] = json!(
             "Check your spelling and accents. You can edit once before this answer is graded."

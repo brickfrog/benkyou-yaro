@@ -128,6 +128,10 @@ fn edit(raw: &mut Value, item: &Item) -> Result<(), String> {
     let items = list(raw, "items")?;
     let at = position(items, &item.id)?;
     let old: Item = serde_json::from_value(items[at].clone()).map_err(|e| e.to_string())?;
+    if matches!((&old.format, &item.format), (Format::Fluency {target_ms:a,..}, Format::Fluency {target_ms:b,..}) if a != b)
+    {
+        return Err("Use a new drill for a different time target.".into());
+    }
     if old.node != item.node
         || old.kind() != item.kind()
         || (matches!(old.format, Format::Code { .. }) && old.key() != item.key())

@@ -50,7 +50,10 @@ function editQuestion(item, save) {
     case "lesson":
       add("body", "Lesson", { area: true, rows: 8, required: true });
       break;
+    case "fluency":
     case "recall": {
+      if (item.kind === "fluency")
+        fields.push(para("small muted", "Target " + drillTime(item.target_ms) + ". Add a new drill to train at a different speed."));
       lines("answers", "Accepted answers");
       const match = listField("Answer matching", [["loose", "Ignore capitalization"], ["exact", "Match capitalization"]]);
       match.input.value = item.case_sensitive ? "exact" : "loose";

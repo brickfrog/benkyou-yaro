@@ -124,7 +124,8 @@ impl<'a> Catalog<'a> {
         // Only assessed knowledge can be ready before any direct attempt.
         // Leave these prompts available in Extra without inventing a grade,
         // "read" event or review date. Direct practice reopens the topic.
-        if self.access.ready.contains(&item.node)
+        if !matches!(item.format, Format::Fluency { .. })
+            && self.access.ready.contains(&item.node)
             && self.f.get(&item.node).is_none_or(|r| r.attempts == 0)
         {
             return Timing::Read;
@@ -152,6 +153,16 @@ impl<'a> Catalog<'a> {
         };
         if review.source == progress::Source::Diagnostic {
             return Timing::Read;
+        }
+        if let Format::Fluency { target_ms, .. } = item.format {
+            return if review
+                .drill
+                .is_some_and(|d| d.fluent && d.target_ms == target_ms)
+            {
+                Timing::Read
+            } else {
+                Timing::Due(review.day.saturating_sub(self.today).min(0))
+            };
         }
         if review.score == 1.0
             && matches!(
@@ -201,10 +212,10 @@ pub(super) fn inventory(course: &Course, f: &Fluencies, book: &Notebook, today: 
         .filter(|n| n.gradable && crate::order::is_practicable_kind(n.kind))
         .map(|n| n.id.as_str())
         .collect();
-    let mut programs = BTreeSet::new();
+    let mut performances = BTreeSet::new();
     for item in &course.items {
-        if matches!(item.format, Format::Code { .. }) {
-            programs.insert(item.node.as_str());
+        if matches!(item.format, Format::Code { .. } | Format::Fluency { .. }) {
+            performances.insert(item.node.as_str());
         }
         if book.notes.contains_key(&item.id) {
             inv.notes += 1;
@@ -241,7 +252,7 @@ pub(super) fn inventory(course: &Course, f: &Fluencies, book: &Notebook, today: 
     }
     inv.needs_variant.retain(|node| !fresh.contains(node));
     inv.needs_practice
-        .retain(|node| !programs.contains(node.as_str()));
+        .retain(|node| !performances.contains(node.as_str()));
     inv
 }
 
@@ -269,7 +280,9 @@ pub(super) fn select(
         *n += 1;
         // Code has a Revise action on its feedback screen. Offering the
         // same workspace later would present the learner with their answer.
-        if r.result.retry() && r.kind != "code" && *n == 1 {
+        if (r.kind == "fluency" && r.result != ResultKind::Skipped)
+            || (r.result.retry() && r.kind != "code" && *n == 1)
+        {
             retry.insert(r.item.as_str(), count - i - 1);
         } else {
             retry.remove(r.item.as_str());
@@ -294,13 +307,24 @@ pub(super) fn select(
         let same = last.is_some_and(|last| last.node == item.node);
         let after_lesson = same && last.is_some_and(|last| last.result == ResultKind::Read);
         let (priority, overdue, reason) = if let Some(gap) = retry.get(item.id.as_str()) {
-            // With a short queue allow an earlier return rather than invent
-            // filler. The activity cap still applies.
-            (
-                if *gap >= 2 { 0 } else { 6 },
-                0,
-                "Try this once more on your own.",
-            )
+            if matches!(item.format, Format::Fluency { .. }) {
+                if !matches!(timing, Timing::Due(_)) {
+                    continue;
+                }
+                // Rotate every available drill before repeating one. New
+                // material still gets its slot in a mixed session.
+                (
+                    if *gap >= 2 { 2 } else { 6 },
+                    -(*gap as i64),
+                    "Build speed with another round.",
+                )
+            } else {
+                (
+                    if *gap >= 2 { 0 } else { 6 },
+                    0,
+                    "Try this once more on your own.",
+                )
+            }
         } else if seen.contains_key(item.id.as_str()) {
             continue;
         } else {

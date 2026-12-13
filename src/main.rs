@@ -47,6 +47,7 @@ USAGE
       --answer TEXT, --hint, --reveal, --rate again|hard|good|easy, --continue, --skip,
       --run, --submit, --retry or --finish. Save --draft TEXT, --note TEXT, --star
       or --unstar. Supply --revision TOKEN to reject edits to a stale prompt.
+      For a timed drill use --answer TEXT --response-ms N.
       Both study and next support --container and --image REF for code.
 
   benkyou overview <goal> | benkyou topics <goal> | benkyou notes <goal>

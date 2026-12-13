@@ -48,6 +48,12 @@ pub enum Format {
         #[serde(default)]
         case_sensitive: bool,
     },
+    Fluency {
+        answers: Vec<String>,
+        target_ms: u32,
+        #[serde(default)]
+        case_sensitive: bool,
+    },
     Choice {
         choices: Vec<String>,
         answer: String,
@@ -98,6 +104,7 @@ impl Item {
         match self.format {
             Format::Lesson { .. } => "lesson",
             Format::Recall { .. } => "recall",
+            Format::Fluency { .. } => "fluency",
             Format::Choice { .. } => "choice",
             Format::Number { .. } => "number",
             Format::Sequence { .. } => "sequence",
@@ -109,6 +116,7 @@ impl Item {
     pub(super) fn cost(&self) -> u32 {
         self.seconds.unwrap_or(match self.format {
             Format::Lesson { .. } => 60,
+            Format::Fluency { target_ms, .. } => 3 + target_ms.div_ceil(1000),
             Format::Recall { .. } | Format::Choice { .. } => 30,
             Format::Number { .. } | Format::Sequence { .. } => 75,
             Format::SelfCheck { .. } => 120,
@@ -142,6 +150,9 @@ impl Item {
         let valid = match &self.format {
             Format::Lesson { body } => !body.trim().is_empty(),
             Format::Recall { answers, .. } => nonempty(answers),
+            Format::Fluency {
+                answers, target_ms, ..
+            } => (100..=60_000).contains(target_ms) && nonempty(answers),
             Format::Choice { choices, answer } => {
                 nonempty(choices)
                     && choices.len() >= 2
@@ -198,6 +209,14 @@ impl Item {
             }
             Format::Number { unit, .. } => v["unit"] = json!(unit),
             Format::Recall { case_sensitive, .. } => v["case_sensitive"] = json!(case_sensitive),
+            Format::Fluency {
+                case_sensitive,
+                target_ms,
+                ..
+            } => {
+                v["case_sensitive"] = json!(case_sensitive);
+                v["target_ms"] = json!(target_ms);
+            }
             _ => {}
         }
         v
@@ -205,7 +224,9 @@ impl Item {
 
     pub(super) fn answer_key(&self) -> Option<String> {
         match &self.format {
-            Format::Recall { answers, .. } => Some(answers.join("  /  ")),
+            Format::Recall { answers, .. } | Format::Fluency { answers, .. } => {
+                Some(answers.join("  /  "))
+            }
             Format::Choice { answer, .. } => Some(answer.clone()),
             Format::Number { value, unit, .. } => Some(match unit {
                 Some(unit) => format!("{value} {unit}"),
@@ -242,6 +263,11 @@ impl Item {
             Format::Recall {
                 answers,
                 case_sensitive,
+            }
+            | Format::Fluency {
+                answers,
+                case_sensitive,
+                ..
             } => {
                 let candidate = normalize(text, *case_sensitive);
                 Ok(answers
@@ -374,6 +400,14 @@ impl Course {
             item.validate().map_err(|e| format!("{}: {e}", item.id))?;
             if !matches!(item.format, Format::Lesson { .. }) {
                 covered.insert(&item.node);
+            }
+            if matches!(item.format, Format::Fluency { .. })
+                && super::engine::diagnostic(self, item)
+            {
+                return Err(format!(
+                    "{}: give this drill a separate topic from the code challenge",
+                    item.id
+                ));
             }
             if let Format::Code { exercise } = &item.format {
                 if !codes.insert(item.key()) {

@@ -98,6 +98,7 @@ pub struct Edits {
     pub starred: Option<bool>,
     pub files: BTreeMap<String, String>,
     pub elapsed: Option<u32>,
+    pub response_ms: Option<u32>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

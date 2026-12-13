@@ -104,7 +104,10 @@ fn report(course: &Course, f: &Fluencies, book: &Notebook, today: i64) -> Value 
             .peekable();
         let has_code = code.peek().is_some();
         let can_run = n.gradable && order::is_practicable_kind(n.kind);
-        if can_run && !has_code && !access.ready.contains(id) {
+        let has_drill = items
+            .iter()
+            .any(|i| matches!(i.format, Format::Fluency { .. }));
+        if can_run && !has_code && !has_drill && !access.ready.contains(id) {
             practice.insert(id.clone());
         }
         // Prepare a fresh variant before its review comes due, including

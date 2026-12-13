@@ -308,6 +308,9 @@ input[type=radio] { accent-color: var(--green); }
 #answer { font-size: 1.08rem; padding: 14px; }
 #answer:focus { outline-width: 2px; }
 .answer-area>.small { margin-top: 8px; }
+.drill-info { display: grid; gap: 6px; padding: 14px 16px; color: var(--green); background: #f2f6ef; border-radius: 12px; }
+.drill-info .spread { flex-wrap: wrap; gap: 4px 10px; }
+#drill-status { font-weight: 600; }
 dialog {
   color: var(--ink); background: var(--paper); padding: 27px 30px 30px; border: 1px solid var(--line);
   border-radius: 18px; width: min(540px,93vw); max-height: 90dvh;

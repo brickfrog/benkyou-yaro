@@ -978,3 +978,79 @@ fn spelling_confirmation_is_durable_ungraded_and_available_only_once() {
     assert_eq!(wrong["summary"]["missed"], 1);
     assert_eq!(wrong["prompt"]["answer_key"], "Ottawa");
 }
+
+#[test]
+fn timed_drills_require_recent_accuracy_and_speed_then_retire_until_extra_practice() {
+    let l = Learner::new();
+    l.pairs("7 × 8 :: 56");
+    let file = l.goal("test");
+    let mut course: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    course["items"][0]["kind"] = json!("fluency");
+    course["items"][0]["target_ms"] = json!(2500);
+    course["items"][0]["hint"] = json!("Double 28.");
+    course["nodes"][0]["kind"] = json!("tool");
+    course["nodes"][0]["gradable"] = json!(true);
+    fs::write(file, course.to_string()).unwrap();
+    let start = l.ok(&["next", "test"]);
+    assert_eq!(start["prompt"]["timed_start"], true);
+    assert_eq!(l.ok(&["next", "test"])["prompt"]["timed_start"], false);
+    assert_eq!(l.ok(&["agenda", "test"])["needs_practice"], json!([]));
+    l.error(&["next", "test", "--response-ms", "2"]);
+    l.error(&["next", "test", "--answer", "56", "--response-ms", "0"]);
+    let response = |ms| l.ok(&["next", "test", "--answer", "56", "--response-ms", ms]);
+    l.ok(&["next", "test", "--hint"]);
+    assert_eq!(response("10")["credit"]["drill"]["timed_correct"], 0);
+    for ms in ["3500", "4500", "1000", "2500"] {
+        l.ok(&["next", "test", "--continue"]);
+        let slow = response(ms);
+        assert_eq!(slow["credit"]["demonstrated"], false);
+        assert_eq!(slow["inventory"]["due"], 1);
+    }
+    let d = &l.ok(&["next", "test"])["credit"]["drill"];
+    assert_eq!(d["median_ms"], 3000);
+    assert_eq!(d["timed_correct"], 4);
+    l.ok(&["next", "test", "--continue"]);
+    let wrong = l.ok(&["next", "test", "--answer", "54", "--response-ms", "1"]);
+    assert_eq!(wrong["credit"]["demonstrated"], false);
+    l.ok(&["next", "test", "--continue"]);
+    let pass = response("1100");
+    assert_eq!(pass["credit"]["drill"]["median_ms"], 1800);
+    assert_eq!(pass["credit"]["drill"]["timed_correct"], 4);
+    assert_eq!(pass["credit"]["demonstrated"], true);
+    assert_eq!(pass["credit"]["due_day"], Value::Null);
+    let done = l.ok(&["next", "test", "--continue"]);
+    assert_eq!(done["phase"], "summary");
+    assert_eq!(done["inventory"]["due"], 0);
+    assert_eq!(done["inventory"]["waiting"], 0);
+    l.ok(&["next", "test", "--new", "--mode", "extra"]);
+    let missed = l.ok(&["next", "test", "--reveal"]);
+    assert_eq!(missed["credit"]["demonstrated"], false);
+    assert_eq!(missed["inventory"]["due"], 1);
+    assert_eq!(l.ok(&["next", "test", "--continue"])["phase"], "question");
+    assert_eq!(l.ok(&["next", "test", "--skip"])["phase"], "summary");
+}
+
+#[test]
+fn drill_rounds_rotate_and_respect_the_session_limit() {
+    let l = Learner::new();
+    l.pairs("a :: a\nb :: b\nc :: c");
+    l.ok(&["next", "test"]);
+    l.error(&["next", "test", "--answer", "a", "--response-ms", "20"]);
+    l.ok(&["next", "test", "--finish"]);
+    let file = l.goal("test");
+    let mut course: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    for item in course["items"].as_array_mut().unwrap() {
+        item["kind"] = json!("fluency");
+        item["target_ms"] = json!(2000);
+    }
+    fs::write(file, course.to_string()).unwrap();
+    let mut q = l.ok(&["next", "test", "--new", "--size", "7"]);
+    for key in ["a", "b", "c", "a", "b", "c", "a"] {
+        assert_eq!(q["prompt"]["prompt"], key);
+        let a = l.ok(&["next", "test", "--answer", key]);
+        assert_eq!(a["credit"]["drill"]["timed_correct"], 0);
+        assert_eq!(a["credit"]["demonstrated"], false);
+        q = l.ok(&["next", "test", "--continue"]);
+    }
+    assert_eq!(q["stop"], "activity_limit");
+}
