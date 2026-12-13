@@ -288,7 +288,7 @@ pub(super) fn inventory(course: &Course, f: &Fluencies, book: &Notebook, today: 
         .collect();
     let mut performances = BTreeSet::new();
     for item in &course.items {
-        if matches!(item.format, Format::Code { .. } | Format::Fluency { .. }) {
+        if item.machine_checked() {
             performances.insert(item.node.as_str());
         }
         if book.notes.contains_key(&item.id) {

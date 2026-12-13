@@ -19,7 +19,10 @@ pub(super) fn diagnostic(course: &Course, item: &Item) -> bool {
             .is_some_and(|node| node.gradable && matches!(node.kind, Kind::Skill | Kind::Tool))
         && (matches!(item.format, Format::SelfCheck { .. })
             || course.items.iter().any(|other| {
-                other.node == item.node && matches!(other.format, Format::Code { .. })
+                other.node == item.node
+                    && (matches!(other.format, Format::Code { .. })
+                        || matches!(other.format, Format::Fluency { .. })
+                            && !matches!(item.format, Format::Fluency { .. }))
             }))
 }
 
@@ -589,13 +592,16 @@ fn follow_up(
         )
     };
     let n = course.graph.node(node)?;
-    // A tool drill already measures fluency on the device. A follow-up
-    // should ask for new short prompts, not an executable checker.
-    let drill = course
+    // Tool drills and built-in answer keys already check their own
+    // performances. Ask for new prompts in the same format.
+    let code = course
         .items
         .iter()
-        .any(|item| item.node == *node && matches!(item.format, Format::Fluency { .. }));
-    let kind = if n.gradable && order::is_practicable_kind(n.kind) && !drill {
+        .any(|item| item.node == *node && matches!(item.format, Format::Code { .. }));
+    let kind = if n.gradable
+        && order::is_practicable_kind(n.kind)
+        && (code || inventory.needs_practice.contains(node))
+    {
         OrderKind::Exercise
     } else {
         OrderKind::Study

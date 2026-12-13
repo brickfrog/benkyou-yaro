@@ -411,7 +411,10 @@ performance. A direct miss reopens the topic and its dependents until you
 recover. Hints, partial scores and indirect credit alone cannot establish
 mastery. A `Good` or `Easy` self-rating can establish a human-assessed performance.
 A self-rating on a machine-gradable skill is a diagnostic, so a reflection
-cannot replace a required program. A separate `practice GOAL NODE SCORE`
+cannot replace a required program. On such a topic, short warm-ups alongside
+a program or timed drill also count as diagnostics. When the performance
+itself is a calculation, sequence or other checked response, the built-in
+answer key can grade it directly. A separate `practice GOAL NODE SCORE`
 command lets you explicitly record work outside a session.
 
 Short answers, choices, sequences, calculations and self-rated questions

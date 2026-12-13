@@ -100,6 +100,15 @@ fn normalize(text: &str, case_sensitive: bool) -> String {
 }
 
 impl Item {
+    /// A built-in answer key, timed response or executable checker can
+    /// judge a performance directly. A rubric still requires a person.
+    pub(super) fn machine_checked(&self) -> bool {
+        !matches!(
+            self.format,
+            Format::Lesson { .. } | Format::SelfCheck { .. }
+        )
+    }
+
     pub fn kind(&self) -> &'static str {
         match self.format {
             Format::Lesson { .. } => "lesson",
