@@ -110,7 +110,9 @@ async function editSet(g, filter = "") {
   const details = () => {
     const name = field("Set name", { required: true, maxlength: 200, value: target });
     const desc = field("Description", { area: true, rows: 3, value: course.description || "" });
-    const date = field("Target date", { type: "date", value: deadline || "" });
+    let date = field("Target date", { type: "date", value: deadline || "" });
+    if (deadline && !date.input.value)
+      date = field("Target date", { value: deadline, help: "Keep this description, clear it or enter a date in YYYY-MM-DD format." });
     editDialog("Set details", [name.wrapper, desc.wrapper, date.wrapper], "Save details", () =>
       save({ action: "rename", title: name.input.value, description: desc.input.value, deadline: date.input.value }));
   };

@@ -108,7 +108,8 @@ before saving.
 
 **Archive** hides an activity from study and export. Restore it under
 **Archived activities**. **Delete** permanently removes that activity's
-material. Existing notes and past attempts remain. A required checkpoint or
+material. Existing notes and past attempts remain. The deleted activity id
+and any removed topic id stay reserved for that history. A required checkpoint or
 the last check on a linked topic needs a replacement in the course definition.
 A standalone topic disappears with its last question. Restore the question
 before an attached lesson.
@@ -323,6 +324,8 @@ or network time. A hint, paste, dropped text, pause, hidden tab or restored
 prompt blocks timed credit for that attempt. The terminal accepts a measured
 duration via `benkyou next kana --answer ne --response-ms 1350`. Omitting
 the time records an untimed attempt. Timings are for personal practice.
+
+### Multiple objectives on one topic
 
 By default, questions on the same topic offer alternative practice. To
 require several outcomes, list one question id per entry in the topic's

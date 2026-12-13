@@ -4,6 +4,7 @@ use super::{author::read_json, engine, Course, Format, Item};
 use crate::{digest, store};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 #[derive(Deserialize)]
@@ -43,9 +44,48 @@ enum Change {
 
 #[derive(Deserialize, Serialize)]
 struct Stored {
+    // Position among live and archived entries, independent of restore order.
     index: usize,
     item: Value,
     node: Option<(usize, Value)>,
+}
+
+/// Deleted ids still identify historical reviews, notes and Anki cards.
+/// Keep only the ids, never the deleted material, outside public exports.
+#[derive(Default, Deserialize, Serialize)]
+struct Retired {
+    items: BTreeSet<String>,
+    nodes: BTreeSet<String>,
+}
+
+fn retired(raw: &Value) -> Result<Retired, String> {
+    raw.get("_retired").map_or_else(
+        || Ok(Retired::default()),
+        |v| serde_json::from_value(v.clone()).map_err(|e| e.to_string()),
+    )
+}
+
+fn archive_index(live: usize, hidden: impl Iterator<Item = usize>) -> usize {
+    let mut index = live;
+    let mut slots: Vec<_> = hidden.collect();
+    slots.sort_unstable();
+    for slot in slots {
+        if slot > index {
+            break;
+        }
+        index += 1;
+    }
+    index
+}
+
+fn live_index(index: usize, hidden: impl Iterator<Item = usize>) -> usize {
+    index.saturating_sub(hidden.filter(|&i| i < index).count())
+}
+
+fn node_indices(shelf: &[Stored]) -> impl Iterator<Item = usize> + '_ {
+    shelf
+        .iter()
+        .filter_map(|s| s.node.as_ref().map(|(i, _)| *i))
 }
 
 fn shelves(raw: &Value) -> Result<Vec<Stored>, String> {
@@ -88,7 +128,14 @@ fn position(data: &[Value], id: &str) -> Result<usize, String> {
 
 /// Removing the only question on a free-standing topic must also remove
 /// its fallback probe. Never drop an edge or silently remove sibling items.
-fn take(raw: &mut Value, id: &str) -> Result<Stored, String> {
+fn take(raw: &mut Value, id: &str, shelf: &[Stored]) -> Result<Stored, String> {
+    if list(raw, "nodes")?.iter().any(|n| {
+        n["checkpoints"]
+            .as_array()
+            .is_some_and(|ids| ids.iter().any(|v| v == id))
+    }) {
+        return Err("Replace this checkpoint in the course definition before removing it.".into());
+    }
     let items = list(raw, "items")?;
     let index = position(items, id)?;
     let item = items.remove(index);
@@ -112,7 +159,7 @@ fn take(raw: &mut Value, id: &str) -> Result<Stored, String> {
             );
         }
         let at = position(nodes, node_id)?;
-        Some((at, nodes.remove(at)))
+        Some((archive_index(at, node_indices(shelf)), nodes.remove(at)))
     } else {
         if item["kind"] != "lesson" && siblings.all(|i| i["kind"] == "lesson") {
             return Err(
@@ -121,7 +168,11 @@ fn take(raw: &mut Value, id: &str) -> Result<Stored, String> {
         }
         None
     };
-    Ok(Stored { index, item, node })
+    Ok(Stored {
+        index: archive_index(index, shelf.iter().map(|s| s.index)),
+        item,
+        node,
+    })
 }
 
 fn edit(raw: &mut Value, item: &Item) -> Result<(), String> {
@@ -180,21 +231,23 @@ pub(super) fn apply(path: &Path, req: Request, stored_name: Option<&str>) -> Res
             if title.is_empty() || title.chars().count() > 200 {
                 return Err("Choose a title of 1–200 characters.".into());
             }
-            if deadline
-                .as_ref()
-                .is_some_and(|d| !d.is_empty() && crate::record::day_number(d).is_none())
-            {
-                return Err("Choose a valid calendar date.".into());
+            if let Some(d) = deadline {
+                if !d.is_empty()
+                    && raw["goal"]["deadline"] != d
+                    && crate::record::day_number(&d).is_none()
+                {
+                    return Err("Choose a valid calendar date.".into());
+                }
+                raw["goal"]["deadline"] = json!((!d.is_empty()).then_some(d));
             }
             raw["goal"]["target"] = json!(title);
-            raw["goal"]["deadline"] = json!(deadline.filter(|d| !d.is_empty()));
             raw["description"] = json!(description.filter(|s| !s.trim().is_empty()));
         }
         Change::Archive { archived } => {
             raw["_archived"] = json!(archived);
         }
         Change::Edit { item } => edit(&mut raw, &item)?,
-        Change::ArchiveItem { id } => shelf.push(take(&mut raw, &id)?),
+        Change::ArchiveItem { id } => shelf.push(take(&mut raw, &id, &shelf)?),
         Change::RestoreItem { id } => {
             let index = shelf
                 .iter()
@@ -212,19 +265,28 @@ pub(super) fn apply(path: &Path, req: Request, stored_name: Option<&str>) -> Res
                     return Err("Restore a question on this topic before its lesson.".into());
                 }
                 let nodes = list(&mut raw, "nodes")?;
-                nodes.insert(pos.min(nodes.len()), node);
+                let at = live_index(pos, node_indices(&shelf));
+                nodes.insert(at.min(nodes.len()), node);
             }
             let items = list(&mut raw, "items")?;
-            items.insert(saved.index.min(items.len()), saved.item);
+            let at = live_index(saved.index, shelf.iter().map(|s| s.index));
+            items.insert(at.min(items.len()), saved.item);
         }
         Change::DeleteItem { id } => {
             let removed = if let Some(index) = shelf.iter().position(|e| e.item["id"] == id) {
                 shelf.remove(index)
             } else {
-                take(&mut raw, &id)?
+                take(&mut raw, &id, &shelf)?
             };
+            let mut retired = retired(&raw)?;
+            retired.items.insert(id);
+            for s in &mut shelf {
+                if s.index > removed.index {
+                    s.index -= 1;
+                }
+            }
             // Keep the topic available for any archived siblings.
-            if let Some(node) = removed.node {
+            if let Some((pos, node)) = removed.node {
                 let mut remaining = shelf
                     .iter_mut()
                     .filter(|s| s.item["node"] == removed.item["node"])
@@ -233,9 +295,19 @@ pub(super) fn apply(path: &Path, req: Request, stored_name: Option<&str>) -> Res
                     let other = remaining.find(|s| s.item["kind"] != "lesson").ok_or(
                         "Delete the archived lesson first, or keep a question on this topic.",
                     )?;
-                    other.node = Some(node);
+                    other.node = Some((pos, node));
+                } else {
+                    retired
+                        .nodes
+                        .insert(node["id"].as_str().ok_or("missing topic id")?.into());
+                    for (i, _) in shelf.iter_mut().filter_map(|s| s.node.as_mut()) {
+                        if *i > pos {
+                            *i -= 1;
+                        }
+                    }
                 }
             }
+            raw["_retired"] = json!(retired);
         }
         Change::Delete { confirm } => {
             let name = stored_name.ok_or("Only sets in the local library can be deleted here.")?;
@@ -259,8 +331,25 @@ pub(super) fn apply(path: &Path, req: Request, stored_name: Option<&str>) -> Res
 }
 
 pub(super) fn check_reserved(raw: &Value, course: &Course) -> Result<(), String> {
+    let retired = retired(raw)?;
+    if course.items.iter().any(|i| retired.items.contains(&i.id))
+        || course
+            .graph
+            .nodes
+            .iter()
+            .any(|n| retired.nodes.contains(&n.id))
+    {
+        return Err("A deleted activity or topic used this id. Choose a new id to keep its history separate.".into());
+    }
     for s in shelves(raw)? {
         if course.items.iter().any(|i| s.item["id"] == i.id)
+            || s.item["exercise"].as_str().is_some_and(|exercise| {
+                let key = super::coding::key(exercise);
+                course
+                    .items
+                    .iter()
+                    .any(|i| matches!(i.format, Format::Code { .. }) && i.key() == key)
+            })
             || s.node
                 .as_ref()
                 .is_some_and(|(_, node)| course.graph.nodes.iter().any(|n| node["id"] == n.id))
@@ -364,5 +453,77 @@ mod tests {
             .append(path, false)
             .unwrap_err()
             .contains("archived"));
+    }
+
+    #[test]
+    fn restoring_out_of_order_after_deletion_keeps_lesson_order_and_reserves_ids() {
+        let dir = store::Scratch::new(&std::env::temp_dir()).unwrap();
+        let path = &dir.path().join("course.json");
+        let course = Course::from_pairs("study", "A :: 1\nB :: 2\nC :: 3\nD :: 4\nE :: 5").unwrap();
+        store::save_json(path, &course).unwrap();
+        for (action, id) in [
+            ("archive_item", "q2"),
+            ("archive_item", "q4"),
+            ("archive_item", "q3"),
+            ("delete_item", "q1"),
+            ("delete_item", "q3"),
+            ("restore_item", "q2"),
+            ("restore_item", "q4"),
+        ] {
+            change(
+                path,
+                &editor(path).unwrap(),
+                json!({"action":action,"id":id}),
+            )
+            .unwrap();
+        }
+        let restored = super::super::export(path).unwrap();
+        let items: Vec<_> = restored.items.iter().map(|i| i.id.as_str()).collect();
+        let nodes: Vec<_> = restored.graph.nodes.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(items, ["q2", "q4", "q5"]);
+        assert_eq!(items, nodes);
+        assert!(!json!(restored).to_string().contains("_retired"));
+        for (item, node) in [("q1", "new"), ("new", "q3")] {
+            let mut entry = json!(course.items[0]);
+            entry["id"] = json!(item);
+            entry["node"] = json!(node);
+            let mut topic = json!(course.graph.nodes[0]);
+            topic["id"] = json!(node);
+            let addition =
+                Addition::parse(&json!({"items":[entry],"nodes":[topic]}).to_string()).unwrap();
+            assert!(addition
+                .append(path, false)
+                .unwrap_err()
+                .contains("deleted"));
+        }
+    }
+
+    #[test]
+    fn legacy_deadline_survives_renaming_until_explicitly_changed() {
+        let dir = store::Scratch::new(&std::env::temp_dir()).unwrap();
+        let path = &dir.path().join("course.json");
+        let mut course = Course::from_pairs("study", "A :: 1").unwrap();
+        course.graph.goal.deadline = Some("before finals".into());
+        store::save_json(path, &course).unwrap();
+        let rename = |deadline: Option<&str>| {
+            change(
+                path,
+                &editor(path).unwrap(),
+                json!({
+                    "action":"rename", "title":"revision", "deadline":deadline
+                }),
+            )
+        };
+        rename(None).unwrap();
+        rename(Some("before finals")).unwrap();
+        assert_eq!(
+            read_json(path).unwrap()["goal"]["deadline"],
+            "before finals"
+        );
+        assert!(rename(Some("2027-02-29")).is_err());
+        rename(Some("2028-02-29")).unwrap();
+        assert_eq!(read_json(path).unwrap()["goal"]["deadline"], "2028-02-29");
+        rename(Some("")).unwrap();
+        assert!(read_json(path).unwrap()["goal"]["deadline"].is_null());
     }
 }
