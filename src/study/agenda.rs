@@ -133,7 +133,14 @@ fn report(course: &Course, f: &Fluencies, book: &Notebook, today: i64) -> Value 
             .flat_map(|r| r.history.iter().rev())
             .filter(|r| r.source != Source::Diagnostic)
             .take(5)
-            .take_while(|r| !r.independent())
+            // Successful timed responses can still be building the
+            // five-sample window. They do not count as difficulties.
+            .take_while(|r| {
+                r.score < 1.
+                    || r.assisted
+                    || r.drill
+                        .is_some_and(|d| d.response_ms.is_some_and(|ms| ms > d.target_ms))
+            })
             .collect();
         let blocked = if !locked && !access.ready.contains(id) {
             plan.requires_descendants(id).len()
@@ -178,6 +185,7 @@ fn report(course: &Course, f: &Fluencies, book: &Notebook, today: i64) -> Value 
     let mut report = json!({
         "goal":graph.goal.id,"target":graph.goal.target,"today":today,"pace":pace(graph,&access,today),
         "calibration":calibration(&graph.state),"bottlenecks":focus,
+        "available":inventory.new + inventory.due,
         "needs_practice":practice,"needs_variant":variant,"probes_needing_rewrite":rewrites,"thin_topics":thin,
         "brief":{"goal":graph.goal,"requests":requests,
             "instructions":[

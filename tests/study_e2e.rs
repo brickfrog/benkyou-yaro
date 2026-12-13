@@ -1099,6 +1099,7 @@ fn timed_drills_require_recent_accuracy_and_speed_then_retire_until_extra_practi
     let d = &l.ok(&["next", "test"])["credit"]["drill"];
     assert_eq!(d["median_ms"], 3000);
     assert_eq!(d["timed_correct"], 4);
+    assert_eq!(l.ok(&["agenda", "test"])["bottlenecks"], json!([]));
     l.ok(&["next", "test", "--continue"]);
     let wrong = l.ok(&["next", "test", "--answer", "54", "--response-ms", "1"]);
     assert_eq!(wrong["credit"]["demonstrated"], false);
@@ -1110,6 +1111,7 @@ fn timed_drills_require_recent_accuracy_and_speed_then_retire_until_extra_practi
     assert_eq!(pass["credit"]["due_day"], Value::Null);
     let done = l.ok(&["next", "test", "--continue"]);
     assert_eq!(done["phase"], "summary");
+    assert_eq!(done["follow_up"]["order"], "study");
     assert_eq!(done["inventory"]["due"], 0);
     assert_eq!(done["inventory"]["waiting"], 0);
     l.ok(&["next", "test", "--new", "--mode", "extra"]);

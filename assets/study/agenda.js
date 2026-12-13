@@ -1,19 +1,45 @@
+// A vocabulary import can have thousands of one-question topics. Only
+// expand a few rows at a time. The downloaded brief still covers them all.
+function agendaList(items, render, label) {
+  const list = div("topic-list");
+  let next = 0;
+  function more() {
+    expand.remove();
+    const batch = items.slice(next, next + 30);
+    list.append(...batch.map(render));
+    next += batch.length;
+    if (next < items.length) list.append(expand);
+  }
+  const expand = button("link", label, more);
+  more();
+  return list;
+}
+
 async function showAgenda(key) {
   return exclusive("Reviewing course progress…", async () => {
     const data = await api("agenda?goal=" + encodeURIComponent(key));
     state.page = "agenda";
     const { pace, calibration: cal, brief, bottlenecks } = data;
+    const daily = pace.minutes_per_day;
+    const light = daily === 1 && pace.minutes_left <= pace.days_until;
+    const today = !data.in_progress && data.available && !light && daily > 0
+      ? Math.min(daily, 480) : null;
     const whenDue = !pace.deadline
       ? "Set a target date in Edit set to see a daily pace."
       : pace.days_until == null
         ? "Use a target date in YYYY-MM-DD format to estimate a daily pace."
         : pace.days_until < 0
           ? "Your target date has passed. Choose a new one in Edit set."
-          : pace.minutes_per_day + " min per day through " + pace.deadline + ", including today.";
+          : [light ? "Under 1 min per day through " : daily + " min per day through ",
+            h("time", { dateTime: pace.deadline }, pace.deadline), ", including today."];
     const schedule = div("paper stack compact settings-card",
       text("eyebrow", "Study pace"), title(2, pace.minutes_left + " min remaining"),
       para("", pace.minutes_left ? whenDue : "All topics demonstrated. Continue with reviews."),
-      para("muted small", "Estimate from unfinished topics. Review time is extra."),
+      para("muted small", "Estimate from unfinished topics. Review time is extra.",
+        daily > 480 && " Split this across sessions or move the target date."),
+      today && button("primary", "Study for " + today + " min", () =>
+        enter(key, "new", { minutes: today, size: state.options.size, mode: "mix" })),
+      button("link", "Edit set", () => editSet({ key })),
       button("secondary", "Topics & progress", () => showTopics(key)));
     const metric = (name, count, total) => div("stat",
       h("strong", {}, total ? Math.round(count / total * 100) + "%" : "—"),
@@ -26,8 +52,7 @@ async function showAgenda(key) {
     const focus = div("paper topics",
       title(2, "Where to focus"),
       para("muted small", "Repeated misses, assisted answers and topics holding up later work."),
-      div("topic-list",
-        bottlenecks.length ? bottlenecks.map((item) =>
+      bottlenecks.length ? agendaList(bottlenecks, (item) =>
           div("topic-entry",
             div("topic-copy", h("strong", {}, item.title),
               item.blocking > 0 && para("small muted", plural(item.blocking, "topic") + " downstream"),
@@ -36,7 +61,7 @@ async function showAgenda(key) {
             item.locked ? text("badge skipped", "Locked") :
               !data.in_progress && button("link", "Practice " + item.title, () =>
                 enter(key, "new", { ...state.options, mode: "extra", topic: item.id }), "Practice", icon("arrow", 16))
-          )) : para("muted", "No recurring difficulties or blocked topics right now.")));
+          ), "Show more topics") : para("muted", "No recurring difficulties or blocked topics right now."));
     const requests = div("paper topics agenda-requests",
       title(2, "Material to prepare"),
       para("muted small", "Share the brief with a tutor or agent. It includes topic descriptions and prompts. Check it before sharing."));
@@ -48,10 +73,14 @@ async function showAgenda(key) {
     ]) {
       const matching = brief.requests.filter((x) => x.reason === reason);
       if (!matching.length) continue;
-      requests.append(h("details", { class: "shelf" },
-        h("summary", {}, label + " (" + matching.length + ")", icon("down")),
-        ...matching.map((r) => div("topic-entry", div("topic-copy",
-          h("strong", {}, r.title), para("small muted", r.probe))))));
+      const shelf = h("details", { class: "shelf" },
+        h("summary", {}, label + " (" + matching.length + ")", icon("down")));
+      shelf.addEventListener("toggle", () => {
+        if (!shelf.open || shelf.querySelector(".topic-list")) return;
+        shelf.append(agendaList(matching, (r) => div("topic-entry", div("topic-copy",
+          h("strong", {}, r.title), r.title !== r.probe && para("small muted", r.probe))), "Show more requests"));
+      });
+      requests.append(shelf);
     }
     if (brief.requests.length) requests.append(
       button("primary", "Download course brief", () =>

@@ -81,7 +81,10 @@ Use **Practice** to focus on a topic.
 
 The estimate adds the authored minutes of each unfinished topic. It divides
 that sum over UTC days through the target date, including today. It excludes
-future review time. **Edit details** sets the date. Unfinished sets with
+future review time. **Edit details** sets the date. If the course has
+available work and the estimate is at least one minute per day, start
+a mixed session with that budget from **Course health**. The session
+limit is eight hours. Unfinished sets with
 target dates appear first after sessions in progress. A free-form deadline
 in an older file can still be read. Use `YYYY-MM-DD` to get a daily pace.
 

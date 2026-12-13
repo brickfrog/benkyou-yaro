@@ -166,6 +166,7 @@ async function editSet(g, filter = "") {
         title(2, "Set details"), course.description && para("muted", course.description),
         deadline && para("small", "Target date · ", deadline),
         button("secondary", "Edit details", details, icon("edit"), "Edit details"),
+        button("secondary", "Course health", () => showAgenda(g.key)),
         button("secondary", archive, () => save({ action: "archive", archived: !archived }, true)),
         g.key !== "selected" && button("link danger", "Delete set", trash))));
 }

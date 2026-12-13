@@ -619,5 +619,6 @@ dialog input:not([type=radio]),dialog textarea,dialog select { margin: 6px 0; fo
 .agenda .settings-card h2 { font-size: 1.35rem; }
 .agenda .settings-card .eyebrow { color: var(--green); }
 .stat { display: flex; gap: 15px; align-items: center; border-top: 1px solid var(--line); padding-top: 12px; font-size: .93rem; }
-.stat strong { font-family: var(--serif); font-size: 1.35rem; }
+.agenda time, .stat strong { white-space: nowrap; }
+.stat strong { flex: none; min-width: 3em; font-family: var(--serif); font-size: 1.35rem; }
 .agenda-requests .shelf { border-top: 1px solid var(--line); padding-top: 15px; margin-top: 14px; }

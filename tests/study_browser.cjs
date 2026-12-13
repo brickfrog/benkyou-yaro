@@ -18,7 +18,8 @@ const env = {
   TMPDIR: base,
 };
 const bin = process.env.BENKYOU_BIN || path.resolve("target/debug/benkyou");
-const cli = (...args) => JSON.parse(execFileSync(bin, args, { env, encoding: "utf8" }));
+const cli = (...args) =>
+  JSON.parse(execFileSync(bin, args, { env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }));
 const screenshot = async (p, name) => {
   if (process.env.BENKYOU_SCREENSHOTS)
     await p.screenshot({
@@ -867,6 +868,11 @@ async function agenda(p) {
   await ready(p, ".agenda");
   assert((await p.innerText(".agenda")).includes("2032-02-29"));
   assert((await p.innerText(".stat >> nth=0")).includes("100%"));
+  assert(await p.locator(".stat strong").first().evaluate((strong) => {
+    const label = document.createRange();
+    label.selectNodeContents(strong);
+    return label.getClientRects().length === 1;
+  }));
   assert.deepEqual(cli("agenda", "plan").probes_needing_rewrite, ["explain"]);
   await p.setViewportSize({ width: 1260, height: 850 });
   await screenshot(p, "health");
@@ -890,6 +896,42 @@ async function agenda(p) {
   await click(p, "All sets");
   await ready(p, ".goal-row");
   console.log("PASS deadline, calibration, blocked topics, focused practice and private course brief");
+}
+
+async function dailyPlan(p) {
+  const file = path.join(base, "reading.txt");
+  const count = 90;
+  fs.writeFileSync(file, Array.from({ length: count }, (_, i) => "Card " + i + " :: " + i).join("\n"));
+  const initial = cli("init", "reading", "--pairs", file, "--title", "Daily reading");
+  const deadline = new Date((initial.study.today + 5) * 86400000).toISOString().slice(0, 10);
+  await p.reload();
+  await click(p, "Manage Daily reading");
+  await click(p, "Course health");
+  await ready(p, ".agenda");
+  await click(p, "Edit set");
+  await click(p, "Edit details");
+  await p.getByLabel("Target date").fill(deadline);
+  await click(p, "Save details");
+  await p.getByText("Target date · " + deadline, { exact: true }).waitFor();
+  await click(p, "Course health");
+  await ready(p, ".agenda");
+  const requests = p.locator(".agenda-requests .topic-entry");
+  assert.equal(await requests.count(), 0);
+  await p.getByText("Add variety where useful (" + count + ")", { exact: true }).click();
+  await ready(p, ".agenda-requests .topic-entry");
+  assert.equal(await requests.count(), 30);
+  await click(p, "Show more requests");
+  assert.equal(await requests.count(), 60);
+  await ensureFits(p);
+  const daily = cli("agenda", "reading").pace.minutes_per_day;
+  const s = await press(p, "new", "Study for " + daily + " min");
+  assert.equal(s.options.minutes, daily);
+  assert.equal(s.options.mode, "mix");
+  await click(p, "Finish");
+  await press(p, "finish", "Finish session");
+  await click(p, "All sets");
+  await ready(p, ".goal-row");
+  console.log("PASS deadline to study session and paged course requests");
 }
 
 async function ankiHandoff(p) {
@@ -988,6 +1030,7 @@ async function main() {
     await management(p);
     await placement(p);
     await agenda(p);
+    await dailyPlan(p);
     await ankiHandoff(p);
     await drills(p);
     await noteFiles(p);

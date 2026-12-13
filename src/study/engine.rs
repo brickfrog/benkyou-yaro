@@ -589,7 +589,13 @@ fn follow_up(
         )
     };
     let n = course.graph.node(node)?;
-    let kind = if n.gradable && order::is_practicable_kind(n.kind) {
+    // A tool drill already measures fluency on the device. A follow-up
+    // should ask for new short prompts, not an executable checker.
+    let drill = course
+        .items
+        .iter()
+        .any(|item| item.node == *node && matches!(item.format, Format::Fluency { .. }));
+    let kind = if n.gradable && order::is_practicable_kind(n.kind) && !drill {
         OrderKind::Exercise
     } else {
         OrderKind::Study
