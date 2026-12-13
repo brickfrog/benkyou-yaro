@@ -71,6 +71,7 @@ pub fn overview(path: &Path) -> Result<Value, String> {
     Ok(json!({
         "target":course.graph.goal.target, "description":course.description, "archived":course.archived,
         "inventory":planner::inventory(&course, &f, &log.notebook, today),
+        "placement":super::placement::useful(&course.graph),
         "in_progress":active.is_some(), "completed":active.map(|s| s.results.len()),
         "options":active.map(|s| &s.options), "last":recent.first(),
         "recent":recent, "sessions":log.history.len(), "today":today,
@@ -526,15 +527,9 @@ fn follow_up(
     revisit: &[&Outcome],
 ) -> Option<Value> {
     use crate::order::{self, OrderKind};
-    let ready = progress::ready(&course.graph, f);
-    let reachable = |r: &&Outcome| {
-        course.item(&r.item).is_some()
-            && course
-                .graph
-                .requires_ancestors(&r.node)
-                .iter()
-                .all(|id| ready.contains(id))
-    };
+    let access = progress::access(&course.graph, f, &Default::default());
+    let reachable =
+        |r: &&Outcome| course.item(&r.item).is_some() && !access.missing.contains_key(&r.node);
     let (node, reason) = if let Some(node) = inventory.needs_practice.iter().next() {
         (
             node,

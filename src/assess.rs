@@ -77,6 +77,7 @@ pub const DEFAULT_BELIEF: f32 = 0.5;
 /// already in `known` or `unknown` has gain 0.0 — there is nothing left to learn
 /// by asking it.
 pub fn gain(graph: &Graph, state: &State, node: &str) -> f32 {
+    let graph = graph.interview();
     if state.known.contains(node) || state.unknown.contains(node) {
         return 0.0;
     }
@@ -130,6 +131,15 @@ pub fn next_step(
     asked: &BTreeSet<NodeId>,
     cfg: &AssessConfig,
 ) -> Step {
+    let view = graph.interview();
+    let graph = view.as_ref();
+    if let Some(node) = state.reask.as_ref().and_then(|id| graph.node(id)) {
+        return Step::Ask(Question {
+            node: node.id.clone(),
+            probe: node.probe.clone(),
+            gain: gain(graph, state, &node.id),
+        });
+    }
     if graph
         .nodes
         .iter()
@@ -154,7 +164,7 @@ pub fn next_step(
     // answer goes*, which is the guarantee actually worth having.
     let mut best: Option<(&Node, f32, u32, f32)> = None;
     for candidate in &graph.nodes {
-        if asked.contains(&candidate.id) {
+        if asked.contains(&candidate.id) || candidate.probe.trim().is_empty() {
             continue;
         }
         let g = gain(graph, state, &candidate.id);
@@ -251,6 +261,11 @@ pub fn record(
     probe: &str,
     at: &str,
 ) -> RecordOutcome {
+    let view = graph.interview();
+    let graph = view.as_ref();
+    if state.reask.as_deref() == Some(node) {
+        state.reask = None;
+    }
     let descendants = graph.requires_descendants(node);
 
     // Two or more PASSes already recorded against things that *require* this node
@@ -276,6 +291,7 @@ pub fn record(
     });
 
     if contradicted {
+        state.reask = Some(node.into());
         return RecordOutcome::ReAsk;
     }
 
@@ -383,6 +399,13 @@ pub fn asked(state: &State) -> BTreeSet<NodeId> {
         .collect()
 }
 
+/// Merge only into the read-only interview view. A performance remains
+/// practice evidence and must never be saved as an interview verdict.
+pub fn include_practice(state: &mut State, ready: &BTreeSet<NodeId>) {
+    state.unknown.retain(|id| !ready.contains(id));
+    state.known.extend(ready.iter().cloned());
+}
+
 /// Old probes remain in evidence after a regeneration. Only current
 /// questions consume the budget. A pass reopened by a new prerequisite
 /// needs a fresh decision even when the probe's wording has not changed.
@@ -402,6 +425,18 @@ pub fn asked_current(graph: &Graph) -> BTreeSet<NodeId> {
         })
         .map(|e| e.node.clone())
         .collect()
+}
+
+pub fn claim(graph: &Graph, state: &mut State, id: &str, confident: bool, at: &str) {
+    if let Some(node) = graph.node(id) {
+        state.claims.push(crate::graph::Claim {
+            node: node.id.clone(),
+            probe: node.probe.clone(),
+            confident,
+            before: state.evidence.len(),
+            at: at.into(),
+        });
+    }
 }
 
 /// What [`declare`] could not take at face value.
@@ -466,6 +501,8 @@ pub fn declare(
     unknown: &[NodeId],
     at: &str,
 ) -> Declaration {
+    let view = graph.interview();
+    let graph = view.as_ref();
     let mut missing: Vec<NodeId> = Vec::new();
     let mut claimed: Vec<NodeId> = Vec::new();
     let mut retracted: Vec<NodeId> = Vec::new();
@@ -479,6 +516,7 @@ pub fn declare(
         if state.known.contains(id) || state.unknown.contains(id) {
             continue; // graded already; a claim does not get to move it
         }
+        claim(graph, state, id, true, at);
         state.belief.insert(id.clone(), DECLARED_BELIEF);
     }
 
@@ -487,6 +525,7 @@ pub fn declare(
             missing.push(id.clone());
             continue;
         }
+        claim(graph, state, id, false, at);
         state.evidence.push(Evidence {
             node: id.clone(),
             probe: DECLARED_PROBE.to_string(),
@@ -618,6 +657,7 @@ mod tests {
                 .map(|(id, p)| (id.to_string(), *p))
                 .collect::<BTreeMap<NodeId, f32>>(),
             evidence: Vec::new(),
+            ..State::default()
         }
     }
 

@@ -129,9 +129,24 @@ pub struct Evidence {
     pub source: String,
 }
 
-/// Interview evidence. `known` is maintained downward-closed under `requires`.
+/// A claim is a prediction, separate from the probe or performance that
+/// could corroborate it. The evidence offset also orders same-second events.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Claim {
+    pub node: NodeId,
+    pub probe: String,
+    pub confident: bool,
+    pub at: String,
+    pub before: usize,
+}
+
+/// Interview evidence is closed over whole-topic prerequisites.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct State {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub claims: Vec<Claim>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reask: Option<NodeId>,
     #[serde(default)]
     pub known: BTreeSet<NodeId>,
     #[serde(default)]
@@ -363,9 +378,10 @@ impl Graph {
         self.state.unknown.retain(|id| present.contains(id));
         self.state.belief.retain(|id, _| present.contains(id));
         if report.cycles.is_empty() {
+            let interview = self.interview();
             for id in &self.state.known {
                 if self.state.unknown.contains(id)
-                    || self
+                    || interview
                         .requires_ancestors(id)
                         .iter()
                         .any(|a| !self.state.known.contains(a) || self.state.unknown.contains(a))
@@ -380,6 +396,25 @@ impl Graph {
         }
 
         report
+    }
+
+    /// An answer on a child that requires only one objective says
+    /// nothing about the rest of the parent. Keep those edges for planning
+    /// and exclude them from whole-topic assessment inferences.
+    pub fn interview(&self) -> std::borrow::Cow<'_, Self> {
+        let partial = |edge: &Edge| {
+            edge.ty == EdgeType::Requires
+                && !edge.needs_goals.is_empty()
+                && self.node(&edge.from).is_some_and(|n| {
+                    !n.checkpoints.is_empty()
+                        && (0..n.checkpoints.len()).any(|i| !edge.needs_goals.contains(&i))
+                })
+        };
+        let mut view = std::borrow::Cow::Borrowed(self);
+        if self.edges.iter().any(partial) {
+            view.to_mut().edges.retain(|e| !partial(e));
+        }
+        view
     }
 
     /// One simple `requires` cycle among existing nodes, as its set of consecutive

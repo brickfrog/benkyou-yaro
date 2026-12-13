@@ -347,6 +347,10 @@ async function boot() {
     state.options = { ...plan };
     delete state.options.topic;
     const hash = decodeURIComponent(location.hash.slice(1));
+    if (hash.startsWith("place/") || hash.startsWith("check/")) {
+      await openPlacement(hash.slice(6), hash.startsWith("check/"));
+      return;
+    }
     const direct = hash || state.library.selected;
     const selected = state.library.goals.find((g) => g.key === direct && !g.error);
     if (direct && selected) {

@@ -209,6 +209,7 @@ pub fn run(cmd: &str, args: &[String]) -> Result<String, String> {
         "next" => json(&study::act(&a.path()?, a.request()?, &runner)?),
         "overview" => json(&study::overview(&a.path()?)?),
         "notes" => json(&study::notebook(&a.path()?)?),
+        "placement" => json(&study::placement(&a.path()?)?),
         "topics" => json(&study::topics(&a.path()?)?),
         "samples" => json(&study::samples()?),
         "study" => {

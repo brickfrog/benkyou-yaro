@@ -121,6 +121,14 @@ impl<'a> Catalog<'a> {
         if self.access.missing.contains_key(item.node.as_str()) {
             return Timing::Blocked;
         }
+        // Only assessed knowledge can be ready before any direct attempt.
+        // Leave these prompts available in Extra without inventing a grade,
+        // "read" event or review date. Direct practice reopens the topic.
+        if self.access.ready.contains(&item.node)
+            && self.f.get(&item.node).is_none_or(|r| r.attempts == 0)
+        {
+            return Timing::Read;
+        }
         if matches!(item.format, Format::Lesson { .. }) {
             return if self.book.read.contains(&item.fingerprint()) {
                 Timing::Read

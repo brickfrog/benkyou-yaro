@@ -24,7 +24,7 @@ pub fn samples() -> Result<Value, String> {
         let seconds: u32 = course.items.iter().map(super::Item::cost).sum();
         list.push(json!({
             "id":id, "title":course.graph.goal.target, "category":category,
-            "description":description, "activities":course.items.len(), "seconds":seconds,
+            "description":description,"placement": super::placement::useful(&course.graph), "activities":course.items.len(), "seconds":seconds,
         }));
     }
     Ok(Value::Array(list))

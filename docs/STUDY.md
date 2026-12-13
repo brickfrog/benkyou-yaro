@@ -44,6 +44,32 @@ unresolved questions, next review and an optional **Plan more practice** brief.
 You decide whether to share the brief. Read it first, as it includes your goal,
 topic, prompts and a recent result.
 
+### Find a starting point
+
+Choose **Placement check** on a starter or from a linked set's settings.
+For an imported course, choose **Check my level first**. Sorting is optional.
+**Familiar** raises the priority of checking a claim. **New to me** records
+a gap and sets aside dependent topics for study. Leave a topic undecided if
+you are unsure. Placement never overwrites an active practice prompt.
+
+Answer each probe aloud, on paper or in the scratch field. Scratch text
+stays in the current tab. **Check myself** reveals the objectives for an
+honest self-assessment. **I don’t know** records a miss. **Question is
+unclear** flags the prompt for rewriting without grading the learner.
+The app shows how many still-undecided topics each verdict can resolve.
+A partial answer can establish prerequisites. When an edge needs only
+some objectives, passing the child cannot prove the entire parent.
+
+You can see your starting point early, leave and resume, or continue until
+the assessment stops. A knowledge topic established through placement moves
+out of Mixed until direct practice begins. Use **Extra practice** to revisit
+it. Placement creates no review dates. Passing a skill probe still leaves
+the actual performance to do.
+
+`benkyou placement cafe` reports the next probe, counts and frontier from
+the same data used by `seed`, `ask`, `record` and `fringe`. A second tab
+or a terminal that changes the assessment invalidates stale answers.
+
 ### Keeping a set current
 
 Choose the gear beside a set, then **Edit set**. **Edit details** changes

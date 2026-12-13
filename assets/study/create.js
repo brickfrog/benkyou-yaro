@@ -242,6 +242,7 @@ function createDialog(initial = "pairs", existing = null) {
       ? "Choose an array of new items, or a JSON object with items and any new nodes and edges."
       : "Choose a Benkyou goal or course JSON file. This creates a new copy with fresh progress.",
   });
+  const start = listField("After importing", [["study", "Start studying"], ["placement", "Check my level first"]]);
   const rows = div("builder", editorRow());
   const add = button(
     "secondary",
@@ -264,7 +265,7 @@ function createDialog(initial = "pairs", existing = null) {
       )
     );
     const heading = existing ? para("muted", "Add to " + existing.target) : name.wrapper;
-    if (mode === "course") fields.replaceChildren(file.wrapper);
+    if (mode === "course") fields.replaceChildren(file.wrapper, ...(existing ? [] : [start.wrapper]));
     else if (mode === "build") fields.replaceChildren(heading, rows, add);
     else fields.replaceChildren(heading, pairs.wrapper);
   }
@@ -318,7 +319,8 @@ function createDialog(initial = "pairs", existing = null) {
       }
       const created = await api("create", data);
       d.close();
-      await enter(created.key, "open", { ...state.options, mode: "mix" });
+      if (mode === "course" && start.input.value === "placement") await openPlacement(created.key);
+      else await enter(created.key, "open", { ...state.options, mode: "mix" });
     } catch (error) {
       if (d.open) dialogError(d, error);
       else notify(error);

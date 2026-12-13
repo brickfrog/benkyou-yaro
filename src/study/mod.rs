@@ -5,6 +5,7 @@ mod coding;
 mod engine;
 mod manage;
 mod material;
+mod placement;
 mod planner;
 mod samples;
 mod spelling;
@@ -16,6 +17,7 @@ pub use coding::Runner;
 pub(crate) use engine::recover_pending;
 pub use engine::{act, check_focus, notebook, overview, topics};
 pub use material::{valid_name, Course, Format, Item};
+pub use placement::placement;
 pub use samples::{sample, samples};
 
 use crate::progress::{Credit, Source};

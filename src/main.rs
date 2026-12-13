@@ -89,6 +89,8 @@ USAGE
       `known` is prerequisite-closed — lists it under `retracted`: that is earned
       evidence being discarded, so check it rather than skim past it.
 
+  benkyou placement <goal>
+      Show the adaptive question, assessment counts and practice frontier.
   benkyou ask <goal> [--node <id>]
       Emit the next assessment question as JSON, or the reason to stop. With --node,
       emit that node's question instead of the highest-gain one.
@@ -413,7 +415,16 @@ fn run(args: &[String]) -> Result<String, String> {
 
     if matches!(
         cmd,
-        "add" | "export" | "init" | "samples" | "next" | "overview" | "notes" | "study" | "topics"
+        "add"
+            | "export"
+            | "init"
+            | "samples"
+            | "next"
+            | "overview"
+            | "notes"
+            | "study"
+            | "topics"
+            | "placement"
     ) {
         return study_cli::run(cmd, &args[1..]);
     }
@@ -687,8 +698,7 @@ fn run(args: &[String]) -> Result<String, String> {
             let asked = assess::asked_current(&graph);
             let f = store::load_fluencies(&store::fluency_path(&path))?;
             let ready = progress::ready(&graph, &f);
-            graph.state.unknown.retain(|id| !ready.contains(id));
-            graph.state.known.extend(ready);
+            assess::include_practice(&mut graph.state, &ready);
             if let Some(node) = flag(args, "--node") {
                 let n = graph
                     .node(&node)

@@ -82,36 +82,31 @@ function planButton() {
 function starter(sample) {
   const { category, activities: n, seconds } = sample;
   const minutes = Math.max(1, Math.round(seconds / 60)) + " min";
-  const b = button(
-    "starter",
-    "Start " + sample.title,
-    async () => {
-      await exclusive("Adding your set…", async () => {
-        const created = await api("create", { kind: "sample", sample: sample.id });
-        const options = { ...state.options, mode: "mix" };
-        const session = await api("study?goal=" + encodeURIComponent(created.key), {
-          action: "open",
-          options,
-        });
-        state.key = created.key;
-        state.elapsed = 0;
-        receive(session);
-      });
-    },
+  const create = (place) => exclusive("Adding your set…", async () => {
+    const created = await api("create", { kind: "sample", sample: sample.id });
+    const query = "?goal=" + encodeURIComponent(created.key);
+    if (place) {
+      placementPage(created.key, await api("placement" + query), "triage");
+      return;
+    }
+    const options = { ...state.options, mode: "mix" };
+    const session = await api("study" + query, { action: "open", options });
+    state.key = created.key;
+    state.elapsed = 0;
+    receive(session);
+  });
+  return h("article", { class: "starter" },
     artwork(sample.id),
-    div(
-      "starter-copy",
+    div("starter-copy",
       text("eyebrow", category),
-      title(3, sample.title),
+      title(3, button("starter-title", "Start " + sample.title, () => create(false), sample.title)),
       para("muted", sample.description),
-      div(
-        "starter-footer",
+      div("starter-footer",
         text("small", icon("layers", 16), plural(n, "activity", "activities"), text("sep", "·"), minutes),
-        text("round-arrow", icon("arrow", 19))
-      )
+        text("round-arrow", icon("arrow", 19))),
+      sample.placement && button("link placement-link", "Placement check for " + sample.title, () => create(true), "Placement check")
     )
   );
-  return b;
 }
 function goalRow(g) {
   if (g.error) return div("goal-row bad", div("", title(3, g.name), para("muted", g.error)));
@@ -171,6 +166,10 @@ function manage(g) {
           " · " +
           plural(g.sessions, "session")
       ),
+      !g.in_progress && g.placement && button("secondary", "Placement check", () => {
+        d.close();
+        return openPlacement(g.key);
+      }, icon("check"), "Placement check"),
       button(
         "secondary",
         "Topics & progress",

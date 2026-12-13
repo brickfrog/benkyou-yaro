@@ -93,6 +93,7 @@ nav, .switcher { display: flex; align-self: stretch; gap: 28px; }
 .plan-btn>svg:last-child { margin-left: 5px; }
 .starter-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 22px; }
 .starter {
+  display: flex; position: relative; transition: transform .15s;
   flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0;
   background: var(--paper); text-align: left; border: 1px solid var(--line);
   border-radius: 17px; overflow: hidden; box-shadow: 0 3px 3px #28352305; font-size: 1rem; font-weight: 400;
@@ -575,4 +576,27 @@ dialog input:not([type=radio]),dialog textarea,dialog select { margin: 6px 0; fo
 @media(max-width:600px) {
  .settings-card { padding: 19px; }
  .item-tools { gap: 21px; }
+}
+
+/* A starter has two independent controls. Its title opens the whole card. */
+.starter-title { font: inherit; letter-spacing: inherit; text-align: left; display: block; }
+.starter-title::after { content: ""; position: absolute; inset: 0; }
+.starter-title:focus-visible::after { outline: 3px solid #bd702f; outline-offset: -4px; border-radius: 17px; }
+.placement-link { position: relative; align-self: start; min-height: 28px; font-size: .85rem; }
+.placement .paper { min-width: 0; }
+.placement h3 { font-size: 1.2rem; }
+.placement .probe { font-size: clamp(1.35rem, 2vw, 1.85rem); line-height: 1.4; }
+.placement-summary { gap: 12px; }
+.placement-summary .eyebrow { color: var(--green); }
+.placement-summary progress { width: 100%; }
+.triage { max-height: 43vh; overflow-y: auto; padding-right: 5px; }
+.claim { display: grid; grid-template-columns: minmax(0, 1fr) 155px; align-items: center; gap: 12px;
+  padding: 11px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.claim select { font-size: .91rem; padding: 8px 11px; }
+.frontier { margin: 0; padding-left: 22px; overflow-wrap: anywhere; }
+.frontier li::marker { color: var(--green); }
+.placement-actions { flex-wrap: wrap; gap: 12px; }
+@media(max-width: 520px) {
+  .placement-actions>* { width: 100%; flex: auto; }
+  .claim { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }

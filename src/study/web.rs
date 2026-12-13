@@ -22,6 +22,7 @@ const PAGE: &str = concat!(
     include_str!("../../assets/study/format.js"),
     include_str!("../../assets/study/library.js"),
     include_str!("../../assets/study/manage.js"),
+    include_str!("../../assets/study/placement.js"),
     include_str!("../../assets/study/create.js"),
     include_str!("../../assets/study/session.js"),
     include_str!("../../assets/study/work.js"),
@@ -157,6 +158,14 @@ impl App {
             ("GET", "/api/library") => self.library(),
             ("GET", "/api/exercises") => super::coding::catalog(),
             ("GET", "/api/notes") => notebook(&key()?),
+            ("GET", "/api/placement") => super::placement(&key()?),
+            ("POST", "/api/placement") => super::placement::interview(
+                &key()?,
+                Some(
+                    serde_json::from_slice(&http.body)
+                        .map_err(|e| format!("invalid placement action: {e}"))?,
+                ),
+            ),
             ("GET", "/api/editor") => super::manage::editor(&key()?),
             ("GET", "/api/trash") => Ok(json!(super::trash::list()?)),
             ("POST", "/api/restore") => {

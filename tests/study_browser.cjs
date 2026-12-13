@@ -624,6 +624,56 @@ async function management(p) {
   console.log("PASS edit, archive, delete, restore with a name conflict, preserve notes and reviews");
 }
 
+async function placement(p) {
+  const name = "Ordering in Mandarin";
+  if (!(await p.locator(".starter").first().isVisible())) await p.locator(".samples summary").first().click();
+  await click(p, "Placement check for " + name);
+  await ready(p, ".triage");
+  await p.setViewportSize({width: 1320, height: 860});
+  await screenshot(p, "triage");
+  await p.getByLabel("Making a request", { exact: true }).selectOption("known");
+  await click(p, "Begin check");
+  await ready(p, ".probe");
+  const key = decodeURIComponent(new URL(p.url()).hash.slice(1)).split("/").at(-1);
+  const placed = cli("placement", key);
+  assert.equal(placed.known, 0);
+  assert.equal(placed.question.node, "request");
+  assert.equal(cli("ask", key).ask, placed.question.node);
+  assert.equal(await p.textContent(".probe"), placed.question.probe);
+  await p.getByLabel("How do you expect to do?").selectOption("yes");
+  await p.getByLabel("Your response").fill("Do not save this text.");
+  await click(p, "Check myself");
+  await ready(p, ".rubric");
+  await screenshot(p, "probe");
+  await click(p, "I got it");
+  await p.getByText("Respond to the server asking whether you want tea or coffee.").waitFor();
+  await p.reload();
+  await ready(p, ".probe");
+  assert.equal(await p.getByLabel("Your response").inputValue(), "");
+  await p.setViewportSize({width:320,height:740});
+  await ensureFits(p);
+  await click(p, "Question is unclear");
+  await p.getByText("Where to start").waitFor();
+  await ensureFits(p);
+  await screenshot(p, "placement");
+  const after = cli("placement", key);
+  assert.equal(after.demonstrated, 2);
+  assert.equal(after.unknown, 0);
+  assert.deepEqual(after.skipped, ["conversation"]);
+  assert.deepEqual(after.ready_for, ["request"]);
+  assert.deepEqual(after.needs_performance, ["request"]);
+  const raw = fs.readFileSync(path.join(env.XDG_DATA_HOME, "benkyou/goals/" + key + ".json"), "utf8");
+  assert(!raw.includes("Do not save this text."));
+  const lesson = await press(p, "new", "Start studying");
+  assert.equal(lesson.prompt.node, "request");
+  assert.equal(lesson.inventory.due, 0);
+  await click(p, "Finish");
+  await press(p, "finish", "Finish session");
+  await click(p, "All sets");
+  await ready(p, ".goal-row");
+  console.log("PASS placement, prior, saved probe, frontier, skill gate, customized start");
+}
+
 async function main() {
   const server = spawn(bin, ["study", "--no-open"], { env });
   let browser;
@@ -665,6 +715,7 @@ async function main() {
     }
     await formatting(p);
     await management(p);
+    await placement(p);
     await click(p, "Close study room");
     await p.locator("dialog").getByRole("button", { name: "Close study room", exact: true }).click();
     await ready(p, ".closed");
