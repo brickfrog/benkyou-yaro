@@ -34,8 +34,9 @@ USAGE
       resume an existing set. Only executable exercises need a runner.
 
   benkyou init <name> (--sample mandarin|chemistry|algorithms | --pairs FILE | --from COURSE.json) [--title TEXT]
-      Start a new set. For pairs put prompt :: answer or tab-separated text on
-      each line. Use samples to list starters or schema --study for an example.
+      Start a new set. Use samples to list starters or schema --study for an example.
+      With --pairs FILE, init and add accept --format auto|pairs|csv|tsv|markdown|anki.
+      Use prompt :: answer, quoted tables, Markdown Q/A or cloze, or Anki text notes.
 
   benkyou add <goal> (--from ITEMS.json | --pairs FILE) [--preview]
       Append questions without replacing existing material, notes or progress.

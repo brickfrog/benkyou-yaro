@@ -1054,3 +1054,25 @@ fn drill_rounds_rotate_and_respect_the_session_limit() {
     }
     assert_eq!(q["stop"], "activity_limit");
 }
+
+#[test]
+fn text_import_preview_never_appends_partial_material() {
+    let l = Learner::new();
+    let text = l.root().join("notes.txt");
+    let file = text.to_str().unwrap();
+    fs::write(&text, "front,back\n\"How many arguments in f(x, y)?\",two").unwrap();
+    l.ok(&["init", "notes", "--pairs", file, "--format", "csv"]);
+    let before = fs::read(l.goal("notes")).unwrap();
+    fs::write(&text, "Q: Correct\nA: yes\nQ: missing answer").unwrap();
+    let error = l.error(&["add", "notes", "--pairs", file, "--format", "markdown"]);
+    assert!(error.contains("line 3"));
+    assert_eq!(fs::read(l.goal("notes")).unwrap(), before);
+    fs::write(&text, "#separator:Tab\n#html:true\n<b>水</b>\twater\n").unwrap();
+    l.ok(&["add", "notes", "--pairs", file, "--preview"]);
+    assert_eq!(fs::read(l.goal("notes")).unwrap(), before);
+    l.ok(&["add", "notes", "--pairs", file]);
+    let exported = l.ok(&["export", "notes"]);
+    assert_eq!(exported["items"][1]["prompt"], "水");
+    l.error(&["init", "invalid", "--sample", "mandarin", "--format", "csv"]);
+    l.error(&["init", "invalid", "--pairs", file, "--format", "xlsx"]);
+}

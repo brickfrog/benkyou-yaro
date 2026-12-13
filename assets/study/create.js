@@ -240,8 +240,65 @@ function createDialog(initial = "pairs", existing = null) {
     rows: 6,
     required: true,
     placeholder: "Who painted The Starry Night? :: Vincent van Gogh\nWhich year? :: 1889",
-    help: "One pair per line. Use :: or a tab between the two sides.",
+    help: "Paste prompt :: answer pairs, a table, Markdown Q: and A: lines or cloze notes.",
   });
+  const format = listField("Text format", [
+    ["auto", "Detect automatically"],
+    ["pairs", "Prompt :: answer"],
+    ["csv", "CSV"],
+    ["tsv", "Tab-separated values"],
+    ["markdown", "Markdown Q&A or cloze"],
+    ["anki", "Anki notes in plain text"],
+  ]);
+  const upload = field("Load notes from a file", {
+    type: "file", accept: ".txt,.csv,.tsv,.md,.markdown,text/plain,text/csv",
+  });
+  const preview = h("div", { class: "text-preview", "aria-live": "polite", hidden: true });
+  const textData = () => ({ pairs: pairs.input.value, format: format.input.value });
+  let version = 0;
+  function resetPreview() {
+    version++;
+    preview.hidden = true;
+    d.querySelector(".form-error").hidden = true;
+  }
+  pairs.input.addEventListener("input", resetPreview);
+  format.input.addEventListener("change", resetPreview);
+  async function previewText() {
+    resetPreview();
+    const request = version;
+    try {
+      const result = await api("preview-text", textData());
+      if (request !== version || !d.open) return;
+      preview.replaceChildren(
+        h("strong", {}, plural(result.count, "question") + (result.count > 3 ? " · First 3 shown" : "")),
+        ...result.items.map((item) =>
+          div("", para("pre", item.prompt), para("small pre muted", "Answer · " + item.answers[0]))
+        )
+      );
+      preview.hidden = false;
+      preview.scrollIntoView({ block: "nearest" });
+    } catch (error) {
+      if (request === version && d.open) dialogError(d, error);
+    }
+  }
+  upload.input.addEventListener("change", async () => {
+    const source = upload.input.files[0];
+    if (!source) return;
+    resetPreview();
+    const request = version;
+    try {
+      if (source.size > 7 * 1024 * 1024) throw new Error("Use the CLI for files larger than 7 MiB.");
+      const value = new TextDecoder("utf-8", { fatal: true }).decode(await source.arrayBuffer());
+      if (request !== version || !d.open) return;
+      pairs.input.value = value;
+      if (!existing && !name.input.value) name.input.value = source.name.replace(/\.[^.]+$/, "").slice(0, 120);
+      await previewText();
+    } catch (error) {
+      if (request === version && d.open) dialogError(d, error);
+    }
+  });
+  const textOptions = div("import-options", upload.wrapper, format.wrapper);
+  const check = button("secondary", "Preview questions", previewText);
   const file = field("Course file", {
     type: "file",
     accept: ".json,application/json",
@@ -275,7 +332,7 @@ function createDialog(initial = "pairs", existing = null) {
     const heading = existing ? para("muted", "Add to " + existing.target) : name.wrapper;
     if (mode === "course") fields.replaceChildren(file.wrapper, ...(existing ? [] : [start.wrapper]));
     else if (mode === "build") fields.replaceChildren(heading, rows, add);
-    else fields.replaceChildren(heading, pairs.wrapper);
+    else fields.replaceChildren(heading, textOptions, pairs.wrapper, check, preview);
   }
   pick(initial);
   const submit = h(
@@ -318,7 +375,7 @@ function createDialog(initial = "pairs", existing = null) {
             items: questions.flatMap((q) => q.items),
           },
         };
-      } else data = { kind: mode, title: target, pairs: pairs.input.value };
+      } else data = { kind: mode, title: target, ...textData() };
       if (existing) {
         await api("add?goal=" + encodeURIComponent(existing.key), data);
         d.close();

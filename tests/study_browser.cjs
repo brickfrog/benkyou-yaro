@@ -162,6 +162,40 @@ async function drafts(p, browser) {
   console.log("PASS latest edit, autosave, pause, resume, IME, notebook, stale tab, brief");
 }
 
+async function noteFiles(p) {
+  await click(p, "New study set");
+  await p.getByLabel("Load notes from a file").setInputFiles({
+    name: "Chinese.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from('Front,Back\n"Which drink, 茶?",tea\n"水",water'),
+  });
+  await ready(p, ".text-preview");
+  assert.equal(await p.getByLabel("Set name").inputValue(), "Chinese");
+  assert.match(await p.innerText(".text-preview"), /2 questions.*茶.*tea.*water/s);
+  await ensureFits(p);
+  await screenshot(p, "import");
+  await p.getByLabel("Questions and answers").fill("Q: No answer");
+  await click(p, "Preview questions");
+  await ready(p, ".form-error:not([hidden])");
+  assert.match(await p.innerText(".form-error"), /line 1/);
+  await p.getByLabel("Text format").selectOption("markdown");
+  await p.getByLabel("Questions and answers").fill("{{c1::茶}} means {{c2::tea}}");
+  await click(p, "Preview questions");
+  await ready(p, ".text-preview");
+  await click(p, "Create & study");
+  await ready(p, "#answer");
+  assert.equal(await p.innerText(".prompt"), "[…] means tea");
+  assert.equal(cli("overview", "chinese").inventory.activities, 2);
+  assert.equal(await p.locator(".text-preview").count(), 0);
+  await p.fill("#answer", "茶");
+  const res = await press(p, "answer", "Check answer");
+  assert.equal(res.credit.score, 1);
+  await press(p, "continue", "Continue");
+  await click(p, "All sets");
+  await ready(p, ".starter");
+  console.log("PASS UTF-8 file import, preview validation and grouped cloze");
+}
+
 async function drills(p) {
   await click(p, "New study set");
   await click(p, "Build a set");
@@ -817,6 +851,7 @@ async function main() {
     await placement(p);
     await agenda(p);
     await drills(p);
+    await noteFiles(p);
     await click(p, "Close study room");
     await p.locator("dialog").getByRole("button", { name: "Close study room", exact: true }).click();
     await ready(p, ".closed");

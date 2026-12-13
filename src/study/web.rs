@@ -2,7 +2,7 @@
 //! single explicit file the user supplied at launch, never an arbitrary path.
 use super::{
     act, notebook, overview, sample, samples, valid_name, Action, Addition, Course, Options,
-    Request, Runner,
+    Request, Runner, TextFormat,
 };
 use crate::serve::{Request as Http, Response, ShutdownHandle};
 use crate::store;
@@ -40,17 +40,45 @@ pub struct App {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Create {
-    Sample { sample: String },
-    Pairs { title: String, pairs: String },
-    Course { course: Box<Course> },
+    Sample {
+        sample: String,
+    },
+    Pairs {
+        title: String,
+        #[serde(flatten)]
+        text: ImportText,
+    },
+    Course {
+        course: Box<Course>,
+    },
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Add {
-    Pairs { pairs: String },
-    Build { course: Box<Course> },
-    Course { course: Value },
+    Pairs {
+        #[serde(flatten)]
+        text: ImportText,
+    },
+    Build {
+        course: Box<Course>,
+    },
+    Course {
+        course: Value,
+    },
+}
+
+#[derive(Deserialize)]
+struct ImportText {
+    pairs: String,
+    #[serde(default)]
+    format: TextFormat,
+}
+
+impl ImportText {
+    fn course(self, title: &str) -> Result<Course, String> {
+        Course::from_text(title, &self.pairs, self.format)
+    }
 }
 
 impl App {
@@ -119,7 +147,7 @@ impl App {
     fn create(&self, request: Create) -> Result<Value, String> {
         let (mut course, title) = match request {
             Create::Sample { sample: name } => (sample(&name)?, name),
-            Create::Pairs { title, pairs } => (Course::from_pairs(&title, &pairs)?, title),
+            Create::Pairs { title, text } => (text.course(&title)?, title),
             Create::Course { course } => {
                 let title = course.graph.goal.id.clone();
                 (*course, title)
@@ -192,11 +220,19 @@ impl App {
             ("GET", "/api/export") => {
                 serde_json::to_value(super::export(&key()?)?).map_err(|e| e.to_string())
             }
+            ("POST", "/api/preview-text") => {
+                let text: ImportText =
+                    serde_json::from_slice(&http.body).map_err(|e| e.to_string())?;
+                let course = text.course("Preview")?;
+                Ok(
+                    json!({"count":course.items.len(),"items":course.items.iter().take(3).collect::<Vec<_>>()}),
+                )
+            }
             ("POST", "/api/add") => {
                 let payload: Add = serde_json::from_slice(&http.body)
                     .map_err(|e| format!("invalid addition: {e}"))?;
                 let extra = match payload {
-                    Add::Pairs { pairs } => Addition::pairs(&pairs)?,
+                    Add::Pairs { text } => Addition::from_builder(text.course("New questions")?)?,
                     Add::Build { course } => Addition::from_builder(*course)?,
                     Add::Course { course } => Addition::parse(&course.to_string())?,
                 };

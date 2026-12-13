@@ -311,6 +311,10 @@ input[type=radio] { accent-color: var(--green); }
 .drill-info { display: grid; gap: 6px; padding: 14px 16px; color: var(--green); background: #f2f6ef; border-radius: 12px; }
 .drill-info .spread { flex-wrap: wrap; gap: 4px 10px; }
 #drill-status { font-weight: 600; }
+.import-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr)); gap: 12px; }
+.import-options .field, .import-options input { min-width: 0; max-width: 100%; }
+.text-preview { padding: 14px; background: #f3f6ef; border-radius: 12px; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
+.text-preview > div { margin-top: 10px; }
 dialog {
   color: var(--ink); background: var(--paper); padding: 27px 30px 30px; border: 1px solid var(--line);
   border-radius: 18px; width: min(540px,93vw); max-height: 90dvh;

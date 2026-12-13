@@ -1,6 +1,6 @@
 //! Study material lives in a goal's optional "items" array. Only the prompt
 //! projection leaves the engine before an answer is committed.
-use crate::graph::{Goal, Graph, Kind, Node, Provenance};
+use crate::graph::{Graph, Kind};
 use crate::{digest, store};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -513,72 +513,6 @@ impl Course {
 
     pub(super) fn item(&self, id: &str) -> Option<&Item> {
         self.items.iter().find(|i| i.id == id)
-    }
-
-    pub fn from_pairs(title: &str, text: &str) -> Result<Self, String> {
-        let mut items = Vec::new();
-        let mut nodes = Vec::new();
-        for (i, line) in text.lines().enumerate() {
-            if line.trim().is_empty() {
-                continue;
-            }
-            let (prompt, answer) = line
-                .split_once('\t')
-                .or_else(|| line.split_once("::"))
-                .ok_or_else(|| {
-                    format!(
-                        "line {}: separate prompt and answer with :: or a tab",
-                        i + 1
-                    )
-                })?;
-            if prompt.trim().is_empty() || answer.trim().is_empty() {
-                return Err(format!("line {} needs both a prompt and an answer", i + 1));
-            }
-            let id = format!("q{}", items.len() + 1);
-            nodes.push(Node {
-                id: id.clone(),
-                title: prompt.trim().chars().take(60).collect(),
-                kind: Kind::Fact,
-                probe: prompt.trim().into(),
-                goals: vec![],
-                relevance: 1.,
-                cost_minutes: 1,
-                provenance: Provenance::User,
-                gradable: false,
-                checkpoints: vec![],
-            });
-            items.push(Item {
-                id: id.clone(),
-                node: id,
-                prompt: prompt.trim().into(),
-                seconds: None,
-                hint: None,
-                explanation: None,
-                source: None,
-                format: Format::Recall {
-                    answers: vec![answer.trim().into()],
-                    case_sensitive: false,
-                },
-            });
-        }
-        let course = Self {
-            graph: Graph {
-                goal: Goal {
-                    id: "custom".into(),
-                    target: title.trim().into(),
-                    deadline: None,
-                    budget_hours: 1,
-                },
-                nodes,
-                edges: vec![],
-                state: Default::default(),
-            },
-            items,
-            archived: false,
-            description: None,
-        };
-        course.validate()?;
-        Ok(course)
     }
 
     pub fn create(mut self, name: &str) -> Result<std::path::PathBuf, String> {

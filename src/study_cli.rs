@@ -42,8 +42,11 @@ impl Args {
                 continue;
             }
             let valid = match cmd {
-                "add" => matches!(name, "--from" | "--pairs" | "--preview"),
-                "init" => matches!(name, "--sample" | "--from" | "--pairs" | "--title"),
+                "add" => matches!(name, "--from" | "--pairs" | "--format" | "--preview"),
+                "init" => matches!(
+                    name,
+                    "--sample" | "--from" | "--pairs" | "--format" | "--title"
+                ),
                 "study" => {
                     SETTINGS.contains(&name)
                         || matches!(name, "--no-open" | "--port" | "--container")
@@ -76,6 +79,9 @@ impl Args {
             if parsed.flags.insert(arg.clone(), value).is_some() {
                 return Err(format!("duplicate {name}"));
             }
+        }
+        if parsed.has("--format") && !parsed.has("--pairs") {
+            return Err("--format applies to --pairs FILE".into());
         }
         Ok(parsed)
     }
@@ -114,6 +120,15 @@ impl Args {
         opts.validate()?;
         Ok(opts)
     }
+    fn import(&self, title: &str, file: &str) -> Result<Course, String> {
+        let format = match self.get("--format") {
+            Some(name) => serde_json::from_value(name.into())
+                .map_err(|_| "--format expects auto, pairs, csv, tsv, markdown or anki")?,
+            None => study::TextFormat::Auto,
+        };
+        let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+        Course::from_text(title, &text, format).map_err(|e| format!("{file}: {e}"))
+    }
     fn init(&self) -> Result<String, String> {
         let name = self.goal()?;
         let read = |file: &str| std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"));
@@ -126,7 +141,7 @@ impl Args {
             (None, Some(file), None) => {
                 serde_json::from_str::<Course>(&read(&file)?).map_err(|e| format!("{file}: {e}"))?
             }
-            (None, None, Some(file)) => Course::from_pairs(name, &read(&file)?)?,
+            (None, None, Some(file)) => self.import(name, &file)?,
             _ => {
                 return Err(
                     "init: choose one of --sample NAME, --from COURSE.json or --pairs FILE".into(),
@@ -211,7 +226,9 @@ pub fn run(cmd: &str, args: &[String]) -> Result<String, String> {
                 |name: &str| std::fs::read_to_string(name).map_err(|e| format!("{name}: {e}"));
             let addition = match (a.get("--from"), a.get("--pairs")) {
                 (Some(file), None) => study::Addition::parse(&load(&file)?)?,
-                (None, Some(file)) => study::Addition::pairs(&load(&file)?)?,
+                (None, Some(file)) => {
+                    study::Addition::from_builder(a.import("New questions", &file)?)?
+                }
                 _ => return Err("add: choose --from ITEMS.json or --pairs FILE".into()),
             };
             json(&addition.append(&a.path()?, a.has("--preview"))?)

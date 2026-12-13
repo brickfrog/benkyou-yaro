@@ -188,10 +188,33 @@ removes it. A session in progress retains its plan across days. After finishing,
 Use the browser builder for questions with optional worked examples, hints,
 explanations and sources. Select **Match capitalization** for a chemical
 symbol or **No spaces** for a sequence of Chinese characters.
-For a list of short answers, use **Paste pairs** or
-`init NAME --pairs FILE`. Use one question per line. Separate the sides with
-a tab or `::`. Blank lines are ignored. If both delimiters occur on a line, the
-first tab separates the fields.
+
+### Bring your own notes
+
+Choose **Paste pairs**. Paste text or load a UTF-8 file and select **Preview
+questions** to see the count and first three pairs. You can override detection
+in **Text format**. The terminal uses the same parser for `init` and `add`.
+
+```sh
+benkyou init vocab --pairs export.txt --format anki
+benkyou add vocab --pairs notes.md --format markdown --preview
+benkyou add vocab --pairs notes.md --format markdown
+```
+
+| Format | Input |
+|---|---|
+| `auto` | Default. Checks file headers, quoting, delimiters and note markers. |
+| `pairs` | One `prompt :: answer` per line. A tab takes precedence. Surround `::` with spaces when a prompt includes a name like `Vec::new`. |
+| `csv` or `tsv` | Two columns. Quote fields containing separators or line breaks and double internal quotes. Optional headers include `Front,Back` or `Question,Answer,Hint,Explanation,Source`. |
+| `markdown` | A `Q:` line followed by an `A:` line. Indent continuations. A separate line such as `{{c1::茶}} means {{c2::tea}}` produces two questions. Deletions with a shared number are answered together in order. |
+| `anki` | Plain-text note exports. [Anki file headers](https://docs.ankiweb.net/manual/importing/text-files) identify separators, HTML and metadata columns. Use two text fields, or a cloze field and optional extra text. Basic formatting becomes plain text. Replace images and audio before importing. |
+
+An import creates fresh questions. Media, Anki package files, review logs,
+templates and scheduling data are outside this text format. If any row
+fails validation, the whole operation stops before writing. Split very
+large exports into sets of at most 50,000 questions and 32 MiB of expanded text.
+
+### Linked courses
 
 For multiple questions per topic, prerequisites or precise grading rules, use
 JSON. `benkyou schema --study --sample chemistry` prints a full working example.
