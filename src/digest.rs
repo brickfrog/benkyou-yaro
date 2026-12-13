@@ -197,7 +197,15 @@ pub const DIRS: [&str; 3] = ["setup", "check", "solution"];
 /// next time anything unrelated moved.
 pub fn exercise_digest(dir: &Path) -> Result<String, String> {
     let mut h = Sha256::new();
+    visit_exercise(dir, |name, mode, bytes| feed(&mut h, name, mode, bytes))?;
+    Ok(hex(&h.finish()))
+}
 
+/// Exports and gate identities must cover exactly the same authored bytes.
+pub(crate) fn visit_exercise(
+    dir: &Path,
+    mut visit: impl FnMut(&str, u8, &[u8]),
+) -> Result<(), String> {
     for name in FILES {
         let path = dir.join(name);
         // `symlink_metadata`, not `is_file`, which follows: a symlinked `task.toml`
@@ -217,7 +225,7 @@ pub fn exercise_digest(dir: &Path) -> Result<String, String> {
             return Err(format!("{}: expected a regular file", path.display()));
         }
         let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        feed(&mut h, name, executable(&meta), &bytes);
+        visit(name, executable(&meta), &bytes);
     }
 
     for name in DIRS {
@@ -239,11 +247,11 @@ pub fn exercise_digest(dir: &Path) -> Result<String, String> {
         // filesystem-dependent and not stable across machines.
         entries.sort_by(|a, b| a.0.cmp(&b.0));
         for (rel, mode, bytes) in entries {
-            feed(&mut h, &rel, mode, &bytes);
+            visit(&rel, mode, &bytes);
         }
     }
 
-    Ok(hex(&h.finish()))
+    Ok(())
 }
 
 /// Identity of exactly the workspace about to be checked. Files carrying
@@ -288,9 +296,9 @@ pub(crate) fn feed(h: &mut Sha256, rel: &str, kind: u8, bytes: &[u8]) {
 
 /// Entry kinds in the hashed stream. Distinguishing them is what stops a directory
 /// named `x` and an empty file named `x` hashing alike.
-const FILE: u8 = 0;
-const EXEC: u8 = 1;
-const DIR: u8 = 2;
+pub(crate) const FILE: u8 = 0;
+pub(crate) const EXEC: u8 = 1;
+pub(crate) const DIR: u8 = 2;
 
 /// Walk a directory into a flat list of `(relative path, kind, bytes)`.
 ///

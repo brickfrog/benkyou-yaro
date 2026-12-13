@@ -43,6 +43,10 @@ enum Create {
     Sample {
         sample: String,
     },
+    Bundle {
+        bundle: Box<super::Bundle>,
+        validate_code: bool,
+    },
     Pairs {
         title: String,
         #[serde(flatten)]
@@ -144,17 +148,7 @@ impl App {
         )
     }
 
-    fn create(&self, request: Create) -> Result<Value, String> {
-        let (mut course, title) = match request {
-            Create::Sample { sample: name } => (sample(&name)?, name),
-            Create::Pairs { title, text } => (text.course(&title)?, title),
-            Create::Course { course } => {
-                let title = course.graph.goal.id.clone();
-                (*course, title)
-            }
-        };
-        // This is a fresh copy of material. Never import someone else's scores.
-        course.graph.state = Default::default();
+    fn slug(title: &str) -> Result<String, String> {
         let mut slug: String = title
             .to_lowercase()
             .chars()
@@ -172,6 +166,32 @@ impl App {
         if store::goal_path(&slug)?.exists() {
             slug = format!("{slug}-{}", &store::nonce()?[..8]);
         }
+        Ok(slug)
+    }
+
+    fn create(&self, request: Create) -> Result<Value, String> {
+        let (mut course, title) = match request {
+            Create::Bundle {
+                bundle,
+                validate_code,
+            } => {
+                if !validate_code {
+                    return Err("confirm local validation to import a code bundle".into());
+                }
+                let slug = Self::slug(&bundle.course.graph.goal.id)?;
+                bundle.install(&slug, &self.runner)?;
+                return Ok(json!({"key":format!("goal/{slug}"),"name":slug}));
+            }
+            Create::Sample { sample: name } => (sample(&name)?, name),
+            Create::Pairs { title, text } => (text.course(&title)?, title),
+            Create::Course { course } => {
+                let title = course.graph.goal.id.clone();
+                (*course, title)
+            }
+        };
+        // This is a fresh copy of material. Never import someone else's scores.
+        course.graph.state = Default::default();
+        let slug = Self::slug(&title)?;
         course.create(&slug)?;
         Ok(json!({"key":format!("goal/{slug}"),"name":slug}))
     }
@@ -217,6 +237,9 @@ impl App {
                 super::manage::apply(&path, req, stored)
             }
             ("GET", "/api/topics") => super::topics(&key()?),
+            ("GET", "/api/bundle") => {
+                serde_json::to_value(super::Bundle::export(&key()?)?).map_err(|e| e.to_string())
+            }
             ("GET", "/api/export") => {
                 serde_json::to_value(super::export(&key()?)?).map_err(|e| e.to_string())
             }

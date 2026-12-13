@@ -515,7 +515,15 @@ impl Course {
         self.items.iter().find(|i| i.id == id)
     }
 
-    pub fn create(mut self, name: &str) -> Result<std::path::PathBuf, String> {
+    pub fn create(self, name: &str) -> Result<std::path::PathBuf, String> {
+        self.create_checked(name, |_| Ok(()))
+    }
+
+    pub(super) fn create_checked(
+        mut self,
+        name: &str,
+        check: impl FnOnce(&Self) -> Result<(), String>,
+    ) -> Result<std::path::PathBuf, String> {
         valid_name(name)?;
         self.validate()?;
         self.graph.goal.id = name.to_owned();
@@ -526,6 +534,7 @@ impl Course {
                 "a goal or progress already exists for {name:?}, choose another name"
             ));
         }
+        check(&self)?;
         store::save_json(&path, &self)?;
         Ok(path)
     }

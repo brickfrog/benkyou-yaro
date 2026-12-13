@@ -342,6 +342,27 @@ prerequisites hold. Without an explicit mapping, the whole topic is required.
 another learner's assessment. The export contains the answer keys. It omits
 practice history, drafts, notes, workspaces and custom exercise files.
 
+For a self-contained programming course, choose **Export with exercises**
+in set settings. Use **New study set → Import JSON** on the other machine
+and confirm local validation. The equivalent commands are
+
+```sh
+benkyou export algorithms --bundle > practice.bundle.json
+benkyou init practice --bundle practice.bundle.json
+```
+
+The versioned JSON includes attached exercise sources, fixtures, hidden
+checks and reference solutions. Review the file before sharing it. Only
+import executable material from a source you trust. A digest identifies
+the files and does not establish who wrote them. Benkyou checks the
+references and paths and gates **all** exercises locally under isolation
+before creating the set. It never imports a pass from another machine.
+Use `--container` and optionally `--image REF` to choose the container
+runner. Dependency wheels must already be warm for that runner. No package
+installation occurs during import. Portable tasks support up to 64
+known-bad answers and 900 seconds per step. The browser accepts files up
+to 7 MiB and the CLI handles larger transfers.
+
 To append, save this array to `more.json` and run
 `benkyou add rhythm --from more.json --preview`.
 Omit `--preview` to apply it.

@@ -2,6 +2,7 @@
 //! transitions and projections. Only the browser requires a local server.
 mod agenda;
 mod author;
+mod bundle;
 mod coding;
 mod engine;
 mod import;
@@ -16,6 +17,7 @@ pub mod web;
 
 pub use agenda::agenda;
 pub use author::{check_repair, export, Addition};
+pub use bundle::Bundle;
 pub use coding::Runner;
 pub(crate) use engine::recover_pending;
 pub use engine::{act, check_focus, notebook, overview, topics};

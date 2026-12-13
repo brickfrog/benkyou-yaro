@@ -192,7 +192,7 @@ async function noteFiles(p) {
   assert.equal(res.credit.score, 1);
   await press(p, "continue", "Continue");
   await click(p, "All sets");
-  await ready(p, ".starter");
+  await ready(p, ".goal-row");
   console.log("PASS UTF-8 file import, preview validation and grouped cloze");
 }
 
@@ -247,7 +247,7 @@ async function drills(p) {
   assert.equal(done.phase, "summary");
   assert.equal(done.inventory.due, 0);
   await click(p, "All sets");
-  await ready(p, ".starter");
+  await ready(p, ".goal-row");
   console.log("PASS timed drills, pause, paste, reload, composition, accuracy and retirement");
 }
 
@@ -529,6 +529,40 @@ echo changed > work/answer.txt
   await click(p, "All sets");
   await ready(p, ".goal-row");
   console.log("PASS add to an existing skill, external editor, isolated checker");
+}
+
+async function portable(p) {
+  const course = cli("schema", "--study", "--sample", "algorithms");
+  await click(p, "Manage " + course.goal.target);
+  const download = p.waitForEvent("download");
+  await click(p, "Export with exercises");
+  const file = await download;
+  assert.match(file.suggestedFilename(), /\.bundle\.json$/);
+  const bundle = JSON.parse(fs.readFileSync(await file.path(), "utf8"));
+  assert.equal(bundle.exercises.length, 3);
+  assert.equal(bundle.course.state.evidence.length, 0);
+  bundle.course.goal.id = "portable";
+  bundle.course.goal.target = "Transferred course";
+  await click(p, "Close");
+  await click(p, "New study set");
+  await click(p, "Import JSON");
+  await p.getByLabel("Course file").setInputFiles({
+    name: "practice.bundle.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(bundle)),
+  });
+  await ready(p, ".bundle-warning");
+  await click(p, "Create & study");
+  await ready(p, ".form-error:not([hidden])");
+  assert.match(await p.innerText(".form-error"), /Confirm local/);
+  await p.getByLabel("Validate bundled exercises").check();
+  const start = await press(p, "open", "Create & study");
+  assert.equal(start.target, "Transferred course");
+  assert.equal(start.inventory.demonstrated, 0);
+  assert.equal(start.inventory.activities, 8);
+  await click(p, "All sets");
+  await ready(p, ".goal-row");
+  console.log("PASS explicit portable import and local revalidation of all attached exercises");
 }
 
 // The original fixed-queue editor has a separate save path. Exercise it
@@ -845,6 +879,7 @@ async function main() {
     if (process.env.BENKYOU_BROWSER_CODE === "1") {
       await sample(p, "algorithms");
       await externalEditor(p);
+      await portable(p);
     }
     await formatting(p);
     await management(p);

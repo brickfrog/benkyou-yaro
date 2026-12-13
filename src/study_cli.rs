@@ -43,9 +43,17 @@ impl Args {
             }
             let valid = match cmd {
                 "add" => matches!(name, "--from" | "--pairs" | "--format" | "--preview"),
+                "export" => name == "--bundle",
                 "init" => matches!(
                     name,
-                    "--sample" | "--from" | "--pairs" | "--format" | "--title"
+                    "--sample"
+                        | "--from"
+                        | "--pairs"
+                        | "--format"
+                        | "--title"
+                        | "--bundle"
+                        | "--container"
+                        | "--image"
                 ),
                 "study" => {
                     SETTINGS.contains(&name)
@@ -69,7 +77,7 @@ impl Args {
             if !valid {
                 return Err(format!("{cmd}: unknown option {name}"));
             }
-            let value = if SWITCHES.contains(&name) {
+            let value = if SWITCHES.contains(&name) || (cmd == "export" && name == "--bundle") {
                 String::new()
             } else {
                 it.next()
@@ -129,9 +137,26 @@ impl Args {
         let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
         Course::from_text(title, &text, format).map_err(|e| format!("{file}: {e}"))
     }
-    fn init(&self) -> Result<String, String> {
+    fn init(&self, runner: &Runner) -> Result<String, String> {
         let name = self.goal()?;
         let read = |file: &str| std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"));
+        if let Some(file) = self.get("--bundle") {
+            if self.has("--from") || self.has("--pairs") || self.has("--sample") {
+                return Err("init: --bundle must be the only input".into());
+            }
+            let mut package: study::Bundle =
+                serde_json::from_str(&read(&file)?).map_err(|e| format!("{file}: {e}"))?;
+            if let Some(title) = self.get("--title") {
+                package.course.graph.goal.target = title;
+            }
+            let path = package.install(name, runner)?;
+            return json(
+                &serde_json::json!({"goal":name, "path":path, "study":study::overview(&path)?}),
+            );
+        }
+        if self.has("--container") || self.has("--image") {
+            return Err("init: runner options apply to --bundle imports".into());
+        }
         let mut course = match (
             self.get("--sample"),
             self.get("--from"),
@@ -233,8 +258,9 @@ pub fn run(cmd: &str, args: &[String]) -> Result<String, String> {
             };
             json(&addition.append(&a.path()?, a.has("--preview"))?)
         }
+        "export" if a.has("--bundle") => json(&study::Bundle::export(&a.path()?)?),
         "export" => json(&study::export(&a.path()?)?),
-        "init" => a.init(),
+        "init" => a.init(&runner),
         "next" => json(&study::act(&a.path()?, a.request()?, &runner)?),
         "overview" => json(&study::overview(&a.path()?)?),
         "notes" => json(&study::notebook(&a.path()?)?),

@@ -40,8 +40,10 @@ USAGE
 
   benkyou add <goal> (--from ITEMS.json | --pairs FILE) [--preview]
       Append questions without replacing existing material, notes or progress.
-  benkyou export <goal>
-      Print a reusable JSON course with a blank assessment.
+  benkyou export <goal> [--bundle]
+      Print a fresh JSON course. A bundle includes attached programs, checks and solutions.
+  benkyou init <name> --bundle FILE [--container] [--image REF]
+      Verify and gate each bundled exercise in isolation before creating the set.
 
   benkyou next <goal> [--new] [--minutes N] [--size N] [--mode mix|review|extra]
       Start or resume in JSON. Each response lists available actions. Use one of

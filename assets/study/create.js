@@ -305,7 +305,29 @@ function createDialog(initial = "pairs", existing = null) {
     required: true,
     help: existing
       ? "Choose an array of new items, or a JSON object with items and any new nodes and edges."
-      : "Choose a Benkyou goal or course JSON file. This creates a new copy with fresh progress.",
+      : "Choose a Benkyou goal, course or exercise bundle. This creates a new copy with fresh progress.",
+  });
+  const validate = h("input", { type: "checkbox" });
+  const warning = h("div", { class: "bundle-warning", hidden: true },
+    para("", "This file includes executable exercises. Import only material you trust. Benkyou will run the supplied solutions and checks in the local isolated runner."),
+    h("label", {}, validate, "Validate bundled exercises on this machine")
+  );
+  async function readCourse(source) {
+    if (source.size > 7 * 1024 * 1024)
+      throw new Error("Use the CLI to import files larger than 7 MiB.");
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await source.arrayBuffer()));
+  }
+  file.input.addEventListener("change", async () => {
+    const source = file.input.files[0];
+    validate.checked = false;
+    warning.hidden = true;
+    if (!source || existing) return;
+    try {
+      const data = await readCourse(source);
+      if (file.input.files[0] === source) warning.hidden = data?.format !== "benkyou-bundle-v1";
+    } catch (error) {
+      if (file.input.files[0] === source && d.open) dialogError(d, error);
+    }
   });
   const start = listField("After importing", [["study", "Start studying"], ["placement", "Check my level first"]]);
   const rows = div("builder", editorRow());
@@ -330,7 +352,7 @@ function createDialog(initial = "pairs", existing = null) {
       )
     );
     const heading = existing ? para("muted", "Add to " + existing.target) : name.wrapper;
-    if (mode === "course") fields.replaceChildren(file.wrapper, ...(existing ? [] : [start.wrapper]));
+    if (mode === "course") fields.replaceChildren(file.wrapper, ...(existing ? [] : [warning, start.wrapper]));
     else if (mode === "build") fields.replaceChildren(heading, rows, add);
     else fields.replaceChildren(heading, textOptions, pairs.wrapper, check, preview);
   }
@@ -359,9 +381,15 @@ function createDialog(initial = "pairs", existing = null) {
       let data;
       if (mode === "course") {
         const source = file.input.files[0];
-        if (source.size > 7 * 1024 * 1024)
-          throw new Error("Use the CLI to import files larger than 7 MiB.");
-        data = { kind: mode, course: JSON.parse(await source.text()) };
+        const course = await readCourse(source);
+        if (file.input.files[0] !== source || mode !== "course") throw new Error("Choose the file to import.");
+        if (course?.format === "benkyou-bundle-v1") {
+          if (existing) throw new Error("Import a bundle as a new study set.");
+          warning.hidden = false;
+          if (!validate.checked) throw new Error("Confirm local exercise validation before importing.");
+          data = { kind: "bundle", bundle: course, validate_code: true };
+          submit.textContent = "Validating exercises…";
+        } else data = { kind: mode, course };
       } else if (mode === "build") {
         if (!rows.children.length) throw new Error("Add at least one question.");
         const questions = Array.from(rows.children, (row, i) => row.material(i + 1));
@@ -391,6 +419,7 @@ function createDialog(initial = "pairs", existing = null) {
       else notify(error);
     } finally {
       submit.disabled = false;
+      if (submit.textContent === "Validating exercises…") submit.replaceChildren("Create & study", icon("arrow", 17));
     }
   });
 }

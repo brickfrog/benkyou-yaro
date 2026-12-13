@@ -1076,3 +1076,142 @@ fn text_import_preview_never_appends_partial_material() {
     l.error(&["init", "invalid", "--sample", "mandarin", "--format", "csv"]);
     l.error(&["init", "invalid", "--pairs", file, "--format", "xlsx"]);
 }
+
+#[test]
+fn a_portable_course_rechecks_exact_bytes_for_a_new_learner() {
+    if support::sandbox().is_none() {
+        return;
+    }
+    let author = Learner::new();
+    author.ok(&["init", "python", "--sample", "algorithms"]);
+    author.ok(&["practice", "python", "trace", "1"]);
+    let work = author.ok(&["next", "python", "--topic", "find_pair"]);
+    author.ok(&["next", "python", "--note", "private plan"]);
+    let path = Path::new(work["prompt"]["code"]["workspace"].as_str().unwrap());
+    fs::write(path.join("solution.py"), "# private answer").unwrap();
+    let package = author.ok(&["export", "python", "--bundle"]);
+    let raw = package.to_string();
+    for private in [
+        "private plan",
+        "private answer",
+        "attestations.jsonl",
+        ".gate.json",
+        "builtin:pair",
+    ] {
+        assert!(!raw.contains(private), "{private}");
+    }
+    assert_eq!(package["exercises"].as_array().unwrap().len(), 2);
+    let file = author.root().join("transfer.bundle.json");
+    fs::write(&file, &raw).unwrap();
+    let l = Learner::new();
+    let import = ["init", "copy", "--bundle", file.to_str().unwrap()];
+    let result = l.ok(&import);
+    assert_eq!(result["study"]["inventory"]["demonstrated"], 0);
+    assert_eq!(l.ok(&["notes", "copy"]), json!([]));
+    assert_eq!(l.ok(&["items"])["items"].as_array().unwrap().len(), 2);
+    let again = l.ok(&["export", "copy", "--bundle"]);
+    assert_eq!(again["exercises"], package["exercises"]);
+    l.error(&import);
+    l.ok(&["practice", "copy", "trace", "1"]);
+    let q = l.ok(&["next", "copy", "--topic", "find_pair"]);
+    let work = Path::new(q["prompt"]["code"]["workspace"].as_str().unwrap());
+    assert!(work.starts_with(l.root()));
+    fs::write(work.join("solution.py"), PAIR_SOLUTION).unwrap();
+    let result = l.ok(&["next", "copy", "--submit"]);
+    assert_eq!(result["credit"]["demonstrated"], true);
+}
+
+#[test]
+fn a_bundle_rejects_bad_paths_foreign_verdicts_and_bad_references_before_execution() {
+    let l = Learner::new();
+    l.ok(&["init", "python", "--sample", "algorithms"]);
+    let package = l.ok(&["export", "python", "--bundle"]);
+    let path = l.root().join("unsafe.json");
+    let import = ["init", "copy", "--bundle", path.to_str().unwrap()];
+    let reject = |value: &Value| {
+        fs::write(&path, value.to_string()).unwrap();
+        let error = l.error(&import);
+        assert!(!l.goal("copy").exists());
+        assert!(l.ok(&["items"])["items"].as_array().unwrap().is_empty());
+        error
+    };
+    for name in [
+        "../bad",
+        "/absolute",
+        "setup/../x",
+        "setup/./x",
+        "setup//x",
+        "setup\\evil",
+        "setup",
+        ".gate.json",
+        "meta.json",
+    ] {
+        let mut corrupt = package.clone();
+        corrupt["exercises"][1]["files"][0]["path"] = json!(name);
+        let error = reject(&corrupt);
+        assert!(
+            error.contains("path") || error.contains("filename"),
+            "{error}"
+        );
+    }
+    let mut corrupt = package.clone();
+    corrupt["exercises"][1]["files"][0]["text"] = json!("different bytes");
+    assert!(reject(&corrupt).contains("digest mismatch"));
+    let mut corrupt = package.clone();
+    corrupt["exercises"][0]["attestation"] = json!({"passed":true});
+    assert!(reject(&corrupt).contains("unknown field"));
+    let mut corrupt = package.clone();
+    corrupt["exercises"][0]["files"][1] = package["exercises"][0]["files"][0].clone();
+    assert!(reject(&corrupt).contains("duplicate"));
+    let mut corrupt = package.clone();
+    corrupt["exercises"][0] = package["exercises"][1].clone();
+    assert!(reject(&corrupt).contains("duplicate"));
+    let mut corrupt = package.clone();
+    corrupt["course"]["items"][4]["node"] = json!("trace");
+    assert!(reject(&corrupt).contains("expected exercise"));
+    fs::write(&path, package.to_string()).unwrap();
+    l.error(&["init", "copy", "--from", path.to_str().unwrap()]);
+    l.error(&[
+        "init",
+        "copy",
+        "--unsafe-host",
+        "--bundle",
+        path.to_str().unwrap(),
+    ]);
+}
+
+#[test]
+fn local_gate_rejects_a_broken_reference_even_with_matching_hashes_and_no_partial_deposit() {
+    if support::sandbox().is_none() {
+        return;
+    }
+    let l = Learner::new();
+    l.ok(&["init", "python", "--sample", "algorithms"]);
+    let mut bundle = l.ok(&["export", "python", "--bundle"]);
+    let dir = l.root().join("broken");
+    let source = &mut bundle["exercises"][1];
+    let before = source["digest"].clone();
+    for entry in source["files"].as_array_mut().unwrap() {
+        let name = entry["path"].as_str().unwrap().to_owned();
+        if name == "solution/solve.sh" {
+            entry["text"] = json!("exit 0\n");
+        }
+        let path = dir.join(&name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, entry["text"].as_str().unwrap()).unwrap();
+    }
+    let digest = benkyou::digest::exercise_digest(&dir).unwrap();
+    source["digest"] = json!(digest);
+    for item in bundle["course"]["items"].as_array_mut().unwrap() {
+        if item["exercise"] == before {
+            item["exercise"] = json!(digest);
+        }
+    }
+    let path = l.root().join("broken.json");
+    fs::write(&path, bundle.to_string()).unwrap();
+    assert!(l
+        .error(&["init", "fresh", "--bundle", path.to_str().unwrap()])
+        .contains("failed local validation"));
+    assert!(!l.goal("fresh").exists());
+    assert_eq!(l.ok(&["items"])["items"], json!([]));
+}

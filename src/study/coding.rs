@@ -30,7 +30,7 @@ macro_rules! python {
     };
 }
 
-fn builtin(name: &str) -> Option<Bundle> {
+pub(super) fn builtin(name: &str) -> Option<Bundle> {
     match name {
         "builtin:pair" => Some(python!("pair")),
         "builtin:gap" => Some(python!("gap")),
@@ -123,7 +123,7 @@ impl Runner {
         }
     }
 
-    fn backend(&self) -> Result<&Backend, String> {
+    pub(super) fn backend(&self) -> Result<&Backend, String> {
         let want = if self.container {
             Want::Container
         } else {

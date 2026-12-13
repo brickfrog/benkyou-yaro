@@ -146,10 +146,10 @@ function goalRow(g) {
 }
 function manage(g) {
   const inv = g.inventory;
-  const exportSet = async () => {
+  const exportSet = async (bundle = false) => {
     try {
-      const course = await api("export?goal=" + encodeURIComponent(g.key));
-      downloadText(g.name + ".json", JSON.stringify(course, null, 2) + "\n", "application/json");
+      const course = await api((bundle ? "bundle" : "export") + "?goal=" + encodeURIComponent(g.key));
+      downloadText(g.name + (bundle ? ".bundle.json" : ".json"), JSON.stringify(course, null, 2) + "\n", "application/json");
     } catch (e) {
       dialogError(d, e);
     }
@@ -218,11 +218,14 @@ function manage(g) {
       ),
       div("mode-row",
         button("secondary", "Edit set", () => { d.close(); return editSet(g); }, icon("edit"), "Edit set"),
-        button("secondary", "Export course", exportSet, icon("upload"), "Export course")
+        button("secondary", "Export course", () => exportSet(), icon("upload"), "Export course")
       ),
+      g.has_code && button("secondary", "Export with exercises", () => exportSet(true),
+        icon("code"), "Export with exercises"),
       para(
         "small muted",
-        "Export includes the prompts and answers. Your practice history and notes stay here. Custom code exercises need their banked files."
+        "Export includes the prompts and answers. Your practice history and notes stay here." +
+          (g.has_code ? " Export with exercises includes the starter files, checks and solutions for attached programs." : "")
       )
     )
   );
