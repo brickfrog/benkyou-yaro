@@ -10,6 +10,7 @@ pub mod browser;
 pub mod deps;
 pub mod digest;
 pub mod exercise;
+pub mod fsrs;
 pub mod gate;
 pub mod graph;
 pub mod order;

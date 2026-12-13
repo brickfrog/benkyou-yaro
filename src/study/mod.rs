@@ -70,13 +70,7 @@ impl Options {
     }
 }
 
-#[derive(Debug, Copy, Clone, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Rating {
-    Again,
-    Hard,
-    Good,
-}
+pub use crate::fsrs::Rating;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]

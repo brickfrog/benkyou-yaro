@@ -209,6 +209,9 @@ impl Attempt {
             day,
             interval: None,
             scheduled: None,
+            implicit_days: 0,
+            memory: None,
+            rating: None,
         })
     }
 

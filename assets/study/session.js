@@ -329,7 +329,8 @@ function rating(s) {
       "ratings",
       rate("again", "Again", "I missed it"),
       rate("hard", "Hard", "I got part of it"),
-      rate("good", "Good", "I met the criteria")
+      rate("good", "Good", "I met the criteria"),
+      rate("easy", "Easy", "It felt effortless")
     ),
     div("support-line", skip())
   );
@@ -357,7 +358,7 @@ function feedback(s) {
   if (!c.counted) sub = "Already recorded. This submission carries no extra credit.";
   const head =
     kind === "self_rated"
-      ? "Self-rated · Good"
+      ? c.rating === "easy" ? "Self-rated · Easy" : "Self-rated · Good"
       : kind === "assisted"
         ? "Correct with help"
         : labels[kind];

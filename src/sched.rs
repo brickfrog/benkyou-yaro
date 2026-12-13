@@ -376,8 +376,31 @@ pub fn record_attempt(
     }
 
     let score = score.clamp(0.0, 1.0);
-    apply_credit(fluencies, node, score, now_days, cfg, true);
+    record_direct(fluencies, node, score, now_days, cfg);
+    credit_encompassed(graph, fluencies, node, score, now_days, cfg)
+}
 
+pub(crate) fn record_direct(
+    fluencies: &mut Fluencies,
+    node: &str,
+    score: f32,
+    now_days: i64,
+    cfg: &SchedConfig,
+) {
+    apply_credit(fluencies, node, score, now_days, cfg, true);
+}
+
+pub(crate) fn credit_encompassed(
+    graph: &Graph,
+    fluencies: &mut Fluencies,
+    node: &str,
+    score: f32,
+    now_days: i64,
+    cfg: &SchedConfig,
+) -> BTreeSet<NodeId> {
+    if score <= 0. || cfg.encompass_credit <= 0. || !cfg.encompass_credit.is_finite() {
+        return BTreeSet::new();
+    }
     let node_ids: BTreeSet<_> = graph
         .nodes
         .iter()
@@ -386,11 +409,7 @@ pub fn record_attempt(
     let mut credited = BTreeSet::new();
     let mut seen = BTreeSet::from([node.to_string()]);
     let mut queue = VecDeque::from([(node.to_string(), 0_i32)]);
-    let credit_rate = if cfg.encompass_credit.is_finite() {
-        cfg.encompass_credit
-    } else {
-        0.0
-    };
+    let credit_rate = cfg.encompass_credit.min(1.);
 
     while let Some((encompassing, depth)) = queue.pop_front() {
         for edge in graph.edges.iter().filter(|edge| {
@@ -401,7 +420,15 @@ pub fn record_attempt(
             }
             let next_depth = depth.saturating_add(1);
             let gain = finite_nonnegative(score * credit_rate.powi(next_depth));
+            if gain == 0. {
+                continue;
+            }
             apply_credit(fluencies, &edge.from, gain, now_days, cfg, false);
+            if score == 1. {
+                if let Some(entry) = fluencies.get_mut(&edge.from) {
+                    crate::progress::postpone(entry, now_days, gain);
+                }
+            }
             credited.insert(edge.from.clone());
             queue.push_back((edge.from.clone(), next_depth));
         }

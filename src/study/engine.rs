@@ -390,6 +390,9 @@ impl Context<'_> {
             guidance: None,
             interval: None,
             scheduled: None,
+            implicit_days: 0,
+            memory: None,
+            rating: None,
         };
         let review = match action {
             Action::Save => None,
@@ -438,9 +441,12 @@ impl Context<'_> {
                 let score = match rating {
                     Rating::Again => 0.,
                     Rating::Hard => 0.5,
-                    Rating::Good => 1.,
+                    Rating::Good | Rating::Easy => 1.,
                 };
-                Some(mark(score, Source::SelfRated))
+                Some(Review {
+                    rating: Some(rating),
+                    ..mark(score, Source::SelfRated)
+                })
             }
             Action::Run if question && code => {
                 turn.output = Some(self.runner.open(item, &s.id)?.run()?);
@@ -766,18 +772,18 @@ mod tests {
         stale.revision = Some(first["revision"].as_str().unwrap().into());
         assert!(transact(path, stale, &Runner::default(), 101).is_err());
         assert_eq!(run(path, 101, Action::Open)["revision"], saved["revision"]);
-        assert_eq!(run(path, 101, answer("茶"))["credit"]["due_day"], 102);
+        assert_eq!(run(path, 101, answer("茶"))["credit"]["due_day"], 104);
         run(path, 101, Action::Continue);
         run(path, 101, answer("咖啡"));
         let done = run(path, 101, Action::Continue);
         assert_eq!(done["phase"], "summary");
         assert_eq!(run(path, 101, Action::Open), done);
-        assert_eq!(run(path, 102, Action::Open)["inventory"]["due"], 2);
-        assert_eq!(run(path, 102, answer("茶"))["credit"]["due_day"], 105);
-        run(path, 102, Action::Finish);
+        assert_eq!(run(path, 104, Action::Open)["inventory"]["due"], 2);
+        assert_eq!(run(path, 104, answer("茶"))["credit"]["due_day"], 115);
+        run(path, 104, Action::Finish);
         let mut req = Request::new(Action::New);
         req.options.mode = Mode::Review;
-        let next = transact(path, req, &Runner::default(), 102).unwrap();
+        let next = transact(path, req, &Runner::default(), 104).unwrap();
         assert_eq!(next["prompt"]["prompt"], "coffee");
     }
 
@@ -869,18 +875,18 @@ mod tests {
             run(path, 10, answer(value));
             run(path, 10, Action::Continue);
         }
-        let first = run(path, 11, Action::Open);
+        let first = run(path, 13, Action::Open);
         assert_eq!(first["inventory"]["due"], 3);
         for value in ["1", "2"] {
-            run(path, 11, answer(value));
-            run(path, 11, Action::Continue);
+            run(path, 13, answer(value));
+            run(path, 13, Action::Continue);
         }
-        assert_eq!(run(path, 11, Action::Open)["prompt"]["id"], "q4");
-        run(path, 11, Action::Finish);
+        assert_eq!(run(path, 13, Action::Open)["prompt"]["id"], "q4");
+        run(path, 13, Action::Finish);
         let mut review = Request::new(Action::New);
         review.options.mode = Mode::Review;
         assert_eq!(
-            transact(path, review, &Runner::default(), 11).unwrap()["prompt"]["id"],
+            transact(path, review, &Runner::default(), 13).unwrap()["prompt"]["id"],
             "q3"
         );
     }

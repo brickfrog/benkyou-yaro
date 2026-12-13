@@ -158,7 +158,7 @@ impl Args {
         if let Some(rating) = self.get("--rate") {
             choices.push(Action::Rate {
                 rating: serde_json::from_value(rating.into())
-                    .map_err(|_| "--rate expects again, hard or good")?,
+                    .map_err(|_| "--rate expects again, hard, good or easy")?,
             });
         }
         if choices.len() > 1 {

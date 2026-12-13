@@ -3,6 +3,7 @@
 //! across wording changes. Only the local session draft needs the raw answer.
 
 use crate::exercise::Guidance;
+use crate::fsrs::{Memory, Rating};
 use crate::graph::{EdgeType, Graph, Kind, Node, NodeId};
 use crate::sched::{self, Fluencies, Fluency, SchedConfig};
 use crate::store;
@@ -37,6 +38,18 @@ pub struct Review {
     /// Early optional practice keeps the previously scheduled date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scheduled: Option<i64>,
+    /// Derived from independent synthesis practice. The original interval
+    /// and the memory model always refer to a direct retrieval.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub implicit_days: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<Memory>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<Rating>,
+}
+
+fn is_zero(days: &u8) -> bool {
+    *days == 0
 }
 
 impl Review {
@@ -45,10 +58,76 @@ impl Review {
     }
 
     pub fn due(&self) -> Option<i64> {
+        self.base_due()
+            .map(|d| d.saturating_add(self.implicit_days.into()))
+    }
+
+    fn base_due(&self) -> Option<i64> {
         self.scheduled.or_else(|| {
             self.interval
                 .map(|days| self.day.saturating_add(i64::from(days)))
         })
+    }
+
+    fn retrieval_rating(&self) -> Rating {
+        if self.independent() {
+            self.rating
+                .filter(|&r| r == Rating::Easy)
+                .unwrap_or(Rating::Good)
+        } else if !self.assisted && self.rating == Some(Rating::Hard) {
+            Rating::Hard
+        } else {
+            Rating::Again
+        }
+    }
+
+    /// Old records keep their dates until the next retrieval. Approximate
+    /// their stability using the old interval rather than starting over.
+    fn prior_memory(&self) -> Memory {
+        self.memory.unwrap_or_else(|| {
+            let mut m = Memory::new(self.day, self.retrieval_rating());
+            if let Some(days) = self.interval.filter(|&days| days > 0) {
+                m.stability = days.into();
+                if let Some(due) = self.scheduled {
+                    m.day = m.day.min(due.saturating_sub(days.into()));
+                }
+            }
+            m
+        })
+    }
+
+    fn schedule(&mut self, previous: Option<&Review>) {
+        let previous = previous.filter(|r| r.interval.is_some());
+        let rating = self.retrieval_rating();
+        let memory = if let Some(prev) = previous {
+            let prior = prev.prior_memory();
+            if self.independent()
+                && prev.independent()
+                && prev.due().is_some_and(|day| day > self.day)
+            {
+                self.scheduled = prev.base_due();
+                self.implicit_days = prev.implicit_days;
+                self.interval = prev.interval;
+                self.memory = Some(prior);
+                return;
+            }
+            let mut updated = prior.review(self.day, rating);
+            // In this UI Hard means partial credit, so it cannot extend stability.
+            if rating == Rating::Hard {
+                updated.stability = updated.stability.min(prior.stability);
+            }
+            updated
+        } else {
+            Memory::new(self.day, rating)
+        };
+        self.memory = Some(memory);
+        self.interval = Some(if self.independent() {
+            memory.interval()
+        } else {
+            0
+        });
+        self.scheduled = None;
+        self.implicit_days = 0;
     }
 
     pub fn manual(score: f32) -> Result<Self, String> {
@@ -62,6 +141,9 @@ impl Review {
             guidance: None,
             interval: None,
             scheduled: None,
+            implicit_days: 0,
+            memory: None,
+            rating: None,
         })
     }
 }
@@ -77,6 +159,29 @@ pub struct Credit {
     pub source: Source,
     pub assisted: bool,
     pub due_day: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<Rating>,
+}
+
+/// A successful synthesis can move a nearby review once by a fraction of
+/// its direct interval. Repeated successes take the largest bonus, never
+/// their sum. Neither a lapse nor overdue work can be hidden this way.
+pub(crate) fn postpone(f: &mut Fluency, day: i64, fraction: f32) {
+    let mut seen = BTreeSet::new();
+    for r in f.history.iter_mut().rev() {
+        if !seen.insert(&r.item) || !r.independent() {
+            continue;
+        }
+        if let (Some(base), Some(days)) = (r.base_due(), r.interval) {
+            let bonus = (days as f32 * fraction).round().clamp(0., 7.) as u8;
+            if day > r.prior_memory().day
+                && day <= base
+                && base.saturating_sub(day) < i64::from(bonus)
+            {
+                r.implicit_days = r.implicit_days.max(bonus);
+            }
+        }
+    }
 }
 
 pub fn proven(f: &Fluency, cfg: &SchedConfig) -> bool {
@@ -275,25 +380,7 @@ pub fn apply(
             .push(review.clone());
     } else if !duplicate {
         if matches!(review.source, Source::Checked | Source::SelfRated) {
-            let last = last_for(f, node, &review.item);
-            review.interval = Some(if !review.independent() {
-                0
-            } else if let Some(prev) = last.filter(|r| r.independent()) {
-                let days = prev.interval.unwrap_or(1);
-                if prev.due().is_some_and(|due| due > review.day) {
-                    review.scheduled = prev.due();
-                    days
-                } else {
-                    match days {
-                        0 => 1,
-                        1 => 3,
-                        2..=3 => 7,
-                        _ => (days.saturating_mul(2)).min(90),
-                    }
-                }
-            } else {
-                1
-            });
+            review.schedule(last_for(f, node, &review.item));
         }
         let previously_proven = old.is_some_and(|r| proven(r, &cfg));
         let score = if review.assisted {
@@ -301,7 +388,7 @@ pub fn apply(
         } else {
             review.score
         };
-        also_credited = sched::record_attempt(graph, f, node, score, review.day, &cfg);
+        sched::record_direct(f, node, score, review.day, &cfg);
         let entry = f.get_mut(node).expect("recorded an existing node");
         // Partial marks and hints inform priority, never a longer first interval.
         if !review.independent() {
@@ -322,6 +409,15 @@ pub fn apply(
                     .mastery
                     .min(cfg.target * count as f32 / topic.checkpoints.len() as f32);
             }
+        }
+        // An extra early retrieval or re-solving an old program cannot
+        // push out another topic's reviews.
+        if review.independent()
+            && review.scheduled.is_none()
+            && !recovery
+            && satisfied(graph, f, node, &cfg)
+        {
+            also_credited = sched::credit_encompassed(graph, f, node, score, review.day, &cfg);
         }
     }
     let entry = &f[node];
@@ -345,6 +441,7 @@ pub fn apply(
         source: review.source,
         assisted: review.assisted,
         due_day,
+        rating: review.rating,
     })
 }
 
@@ -377,6 +474,9 @@ mod tests {
             guidance: None,
             interval: None,
             scheduled: None,
+            implicit_days: 0,
+            memory: None,
+            rating: None,
         }
     }
 
@@ -429,17 +529,126 @@ mod tests {
         let mark = |f: &mut Fluencies, day, key: &str, score| {
             apply(&graph, f, "drinks", review(day, key, score)).unwrap()
         };
-        assert_eq!(mark(f, 10, "tea", 1.).due_day, Some(11));
-        assert_eq!(mark(f, 11, "tea", 1.).due_day, Some(14));
-        assert_eq!(mark(f, 12, "tea", 1.).due_day, Some(14));
-        assert_eq!(mark(f, 13, "coffee", 1.).due_day, Some(14));
-        assert_eq!(mark(f, 14, "tea", 1.).due_day, Some(21));
-        assert_eq!(sched::due_in(&f["drinks"], 14, &SchedConfig::default()), 0);
-        assert_eq!(mark(f, 14, "coffee", 1.).due_day, Some(17));
-        assert_eq!(sched::due_in(&f["drinks"], 14, &SchedConfig::default()), 3);
+        assert_eq!(mark(f, 10, "tea", 1.).due_day, Some(13));
+        assert_eq!(mark(f, 11, "tea", 1.).due_day, Some(13));
+        assert_eq!(mark(f, 12, "tea", 1.).due_day, Some(13));
+        assert_eq!(mark(f, 13, "coffee", 1.).due_day, Some(16));
+        assert_eq!(mark(f, 13, "tea", 1.).due_day, Some(24));
+        assert_eq!(sched::due_in(&f["drinks"], 16, &SchedConfig::default()), 0);
+        assert_eq!(mark(f, 16, "coffee", 1.).due_day, Some(27));
+        assert_eq!(sched::due_in(&f["drinks"], 16, &SchedConfig::default()), 8);
         assert_eq!(mark(f, 17, "coffee", 0.).due_day, Some(17));
-        assert_eq!(mark(f, 17, "coffee", 1.).due_day, Some(18));
-        assert_eq!(mark(f, 21, "tea", 1.).due_day, Some(35));
+        assert_eq!(mark(f, 17, "coffee", 1.).due_day, Some(20));
+        assert_eq!(mark(f, 26, "tea", 1.).due_day, Some(64));
+        assert_eq!(mark(f, 80, "tea", 0.).due_day, Some(80));
+        assert_eq!(mark(f, 80, "tea", 1.).due_day, Some(86));
+    }
+
+    #[test]
+    fn ladder_dates_survive_upgrade_and_partial_ratings_never_prove_mastery() {
+        let old: Review = serde_json::from_value(serde_json::json!({
+            "source":"checked", "day":16, "item":"coffee", "score":1.,
+            "submission":"legacy", "assisted":false, "interval":7, "scheduled":18
+        }))
+        .unwrap();
+        let mut early = review(17, "coffee", 1.);
+        early.schedule(Some(&old));
+        assert_eq!(early.due(), Some(18));
+        let memory = early.memory.unwrap();
+        assert_eq!(memory.day, 11);
+        assert_eq!(memory.stability, 7.);
+        let mut on_time = review(18, "coffee", 1.);
+        on_time.schedule(Some(&early));
+        assert!(on_time.interval.unwrap() > 7);
+        let graph = study::sample("mandarin").unwrap().graph;
+        let mut f = Fluencies::new();
+        for rating in [Rating::Again, Rating::Hard, Rating::Good, Rating::Easy] {
+            let score = match rating {
+                Rating::Again => 0.,
+                Rating::Hard => 0.5,
+                _ => 1.,
+            };
+            let r = Review {
+                source: Source::SelfRated,
+                rating: Some(rating),
+                ..review(0, &format!("{rating:?}"), score)
+            };
+            let c = apply(&graph, &mut f, "cups", r).unwrap();
+            assert_eq!(c.demonstrated, score == 1.);
+            assert_eq!(
+                c.due_day,
+                Some(match rating {
+                    Rating::Good => 3,
+                    Rating::Easy => 16,
+                    _ => 0,
+                })
+            );
+        }
+        let h = &f["cups"].history;
+        assert!(h[1].memory.unwrap().stability > h[0].memory.unwrap().stability);
+    }
+
+    #[test]
+    fn synthesis_gives_bounded_shortest_path_credit_only_to_retained_items() {
+        let mut g = study::sample("mandarin").unwrap().graph;
+        for e in &mut g.edges {
+            e.ty = EdgeType::Encompasses;
+        }
+        let mut cycle = g.edges[0].clone();
+        cycle.from = "request".into();
+        cycle.to = "drinks".into();
+        g.edges.push(cycle);
+        let mut f = Fluencies::new();
+        let mark = |f: &mut Fluencies, node, item, day, score, assisted| {
+            apply(
+                &g,
+                f,
+                node,
+                Review {
+                    assisted,
+                    ..review(day, item, score)
+                },
+            )
+            .unwrap()
+        };
+        for key in ["tea", "coffee"] {
+            mark(&mut f, "drinks", key, 10, 1., false);
+        }
+        mark(&mut f, "drinks", "coffee", 11, 0., false);
+        mark(&mut f, "cups", "measure", 10, 1., false);
+        let due = |f: &Fluencies, node, item| last_for(f, node, item).unwrap().due().unwrap();
+        assert!(mark(&mut f, "request", "a", 13, 1., true)
+            .also_credited
+            .is_empty());
+        assert!(mark(&mut f, "request", "b", 13, 0., false)
+            .also_credited
+            .is_empty());
+        assert_eq!(due(&f, "cups", "measure"), 13);
+        mark(&mut f, "request", "study:assemble", 13, 1., false);
+        assert_eq!(due(&f, "cups", "measure"), 13, "still missing a checkpoint");
+        let pass = mark(&mut f, "request", "study:say-order", 13, 1., false);
+        assert_eq!(
+            pass.also_credited,
+            BTreeSet::from(["drinks".into(), "cups".into()])
+        );
+        assert_eq!(due(&f, "cups", "measure"), 15);
+        assert_eq!(due(&f, "drinks", "tea"), 14);
+        assert_eq!(due(&f, "drinks", "coffee"), 11);
+        mark(&mut f, "request", "c", 13, 1., false);
+        assert!(mark(&mut f, "request", "c", 14, 1., false)
+            .also_credited
+            .is_empty());
+        assert_eq!(due(&f, "cups", "measure"), 15);
+        assert_eq!(f["cups"].attempts, 1);
+        assert_eq!(f["cups"].history.len(), 1);
+        assert_eq!(f["cups"].history[0].memory.unwrap().day, 10);
+        assert!(!satisfied(&g, &f, "drinks", &SchedConfig::default()));
+        mark(&mut f, "request", "d", 22, 1., false);
+        assert_eq!(
+            due(&f, "cups", "measure"),
+            15,
+            "overdue retrieval must remain due"
+        );
     }
 
     #[test]

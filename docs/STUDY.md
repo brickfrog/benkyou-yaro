@@ -30,8 +30,9 @@ numbers, hinted attempts and short symbols use strict grading.
 Type your answer before checking. A hint marks that attempt as assisted.
 **Show answer** records a miss. **Skip** moves on without a grade. For a spoken
 answer, a drawing, a proof or another open task, do the work and write a brief
-response. The app then shows the rubric. Choose **Again**, **Hard** or **Good**
-to record a miss, partial success or full success. Your judgment is labeled
+response. The app then shows the rubric. Choose **Again** for a miss, **Hard**
+for partial success, **Good** for a full answer or **Easy** for an effortless
+full answer. Your judgment is labeled
 separately. The tool cannot hear pronunciation or judge free-form reasoning.
 
 Use the star to request another look. Notes stay with the question and appear in
@@ -172,7 +173,7 @@ benkyou next places --unstar --finish
 |---|---|
 | `question` | `--answer TEXT`, `--hint`, `--reveal` or `--skip`. Use `--continue` on a lesson. |
 | `question` with code | Edit files under `prompt.code.workspace`. Use `--run` if offered, then `--submit`. |
-| `rating` | Compare with `prompt.rubric` and use `--rate again`, `--rate hard` or `--rate good`. |
+| `rating` | Compare with `prompt.rubric` and use `--rate again`, `--rate hard`, `--rate good` or `--rate easy`. |
 | `feedback` | `--continue` or, after a failed program, `--retry` to revise it in place. |
 | `changed` | The prompt changed or a prerequisite reopened. Recover the prerequisite or copy the draft and use `--finish`. |
 | `summary` | Read the recap. Use `--new` to start again on the same day. |
@@ -322,15 +323,29 @@ The scheduler recomputes availability after each activity. A pass on an
 interview probe can establish knowledge. Demonstrating a skill requires a
 performance. A direct miss reopens the topic and its dependents until you
 recover. Hints, partial scores and indirect credit alone cannot establish
-mastery. A `Good` self-rating can establish a human-assessed performance.
+mastery. A `Good` or `Easy` self-rating can establish a human-assessed performance.
 A self-rating on a machine-gradable skill is a diagnostic, so a reflection
 cannot replace a required program. A separate `practice GOAL NODE SCORE`
 command lets you explicitly record work outside a session.
 
 Short answers, choices, sequences, calculations and self-rated questions
-have individual review dates. Independent success schedules the next review
-in 1, 3, then 7 days, then doubles the interval up to 90 days. A lapse or
-assisted response becomes due immediately. These are simple scheduling rules.
+have individual review dates. Benkyou uses the [FSRS-5 memory model](https://github.com/open-spaced-repetition/awesome-fsrs/wiki/The-Algorithm#fsrs-5)
+with default weights, a 90% retention target and whole UTC days. No random
+jitter or personal parameter fitting is applied. Checked passes use Good.
+Checked misses and assisted answers use Again. Partial credit uses Hard
+with stability capped at its previous value. All three kinds of incomplete
+work are due immediately. A clean retry uses the remaining memory estimate.
+An early independent success keeps the planned date and the original memory
+estimate. On upgrade, existing dates stand and the first new grade uses the
+old interval as the starting stability.
+
+An independent pass on a topic can also postpone nearby retrievals on topics
+it `encompasses`. Only previously successful items with a review approaching
+or due today qualify. The maximum extension is half their original interval
+at one hop, a quarter at two, rounded to days and capped at seven days.
+Repeated bonuses never stack. Overdue and missed items stay due. This
+indirect practice never inserts a grade or changes a memory estimate.
+
 `inventory.due` counts available activities. `inventory.demonstrated` counts
 ready topics. A topic can be demonstrated and still have more to practice.
 

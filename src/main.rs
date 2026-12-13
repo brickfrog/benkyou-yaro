@@ -44,7 +44,7 @@ USAGE
 
   benkyou next <goal> [--new] [--minutes N] [--size N] [--mode mix|review|extra]
       Start or resume in JSON. Each response lists available actions. Use one of
-      --answer TEXT, --hint, --reveal, --rate again|hard|good, --continue, --skip,
+      --answer TEXT, --hint, --reveal, --rate again|hard|good|easy, --continue, --skip,
       --run, --submit, --retry or --finish. Save --draft TEXT, --note TEXT, --star
       or --unstar. Supply --revision TOKEN to reject edits to a stale prompt.
       Both study and next support --container and --image REF for code.

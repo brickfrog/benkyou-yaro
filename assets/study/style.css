@@ -267,12 +267,12 @@ fieldset { min-inline-size: 0; padding: 0; border: 0; }
 .model-answer+.explanation { margin-top: 10px; }
 .rubric { padding-left: 24px; margin: 9px 0 20px; }
 .rubric li+li { margin-top: 4px; }
-.ratings { display: grid; grid-template-columns: repeat(3,1fr); gap: 10px; }
+.ratings { display: grid; grid-template-columns: repeat(4,1fr); gap: 10px; }
 .rate { flex-direction: column; border: 1px solid var(--line); padding: 14px 8px; gap: 4px; }
 .rate span { font-weight: 400; color: var(--muted); }
 .rate.again { color: #a83b20; }
 .rate.hard { color: #8b5c25; }
-.rate.good { color: var(--green); }
+.rate.good, .rate.easy { color: var(--green); }
 .rate:hover { border-color: currentColor; background: #f8f7f1; }
 
 /* Session recap */
