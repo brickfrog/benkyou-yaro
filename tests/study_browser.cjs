@@ -555,6 +555,75 @@ async function formatting(p) {
   console.log("PASS safe code and math formatting, one spelling check, checkpoints");
 }
 
+async function management(p) {
+  const file = path.join(base, "editing.txt");
+  fs.writeFileSync(file, "First typo :: one\nSecond :: two\nThird :: three");
+  cli("init", "edits", "--pairs", file, "--title", "Corrections");
+  cli("next", "edits", "--size", "1");
+  cli("next", "edits", "--answer", "one", "--note", "Private note");
+  const original = cli("next", "edits", "--continue");
+  const progress = path.join(env.XDG_DATA_HOME, "benkyou/goals/edits.fluency.json");
+  const before = fs.readFileSync(progress, "utf8");
+  await p.reload();
+  const editor = async (name) => {
+    await click(p, "Manage " + name);
+    await click(p, "Edit set");
+    await ready(p, ".settings-card");
+  };
+  await editor("Corrections");
+  await click(p, "Edit First typo");
+  await p.getByLabel("Prompt", { exact: true }).fill("A correction");
+  await p.getByLabel("Accepted answers").fill("one\n1");
+  await click(p, "Save activity");
+  await ready(p, ".item-tools");
+  await p.getByRole("button", { name: "Edit A correction" }).waitFor();
+  assert.equal(cli("notes", "edits")[0].prompt, "A correction");
+  assert.deepEqual(cli("export", "edits").items[0].answers, ["one", "1"]);
+  assert.equal(cli("export", "edits").nodes[0].probe, "A correction");
+  assert.equal(fs.readFileSync(progress, "utf8"), before);
+  await click(p, "Archive A correction");
+  await ready(p, ".shelf");
+  assert.equal(cli("notes", "edits")[0].archived, true);
+  assert.equal(cli("overview", "edits").inventory.activities, 2);
+  assert(!JSON.stringify(cli("export", "edits")).includes("A correction"));
+  await p.click(".shelf summary");
+  await click(p, "Restore A correction");
+  await p.getByRole("button", { name: "Edit A correction" }).waitFor();
+  await click(p, "Delete Third");
+  await click(p, "Delete permanently");
+  await p.getByRole("button", { name: "Edit Third" }).waitFor({ state: "detached" });
+  await click(p, "Edit details");
+  await p.getByLabel("Set name", { exact: true }).fill("Renamed");
+  await p.getByLabel("Target date").fill("2027-05-01");
+  await click(p, "Save details");
+  await p.getByRole("heading", { name: "Renamed" }).waitFor();
+  assert.equal(cli("export", "edits").goal.deadline, "2027-05-01");
+  await ensureFits(p);
+  await screenshot(p, "editing");
+  await click(p, "Archive set");
+  await p.click(".archive-group summary");
+  await click(p, "Manage Renamed");
+  await click(p, "Restore set");
+  await editor("Renamed");
+  await click(p, "Delete set");
+  await p.getByLabel("Set name to confirm").fill("Renamed");
+  await click(p, "Move to Trash");
+  await p.getByRole("button", { name: "Local Trash" }).waitFor();
+  assert(!fs.existsSync(progress));
+  cli("init", "edits", "--pairs", file, "--title", "A different set");
+  await click(p, "Local Trash");
+  await click(p, "Restore Renamed");
+  await p.getByRole("button", { name: "Manage Renamed" }).waitFor();
+  const restored = cli("goals").goals.find((g) => g.target === "Renamed").name;
+  assert.notEqual(restored, "edits");
+  assert.equal(cli("overview", "edits").target, "A different set");
+  assert.equal(cli("overview", restored).inventory.activities, 2);
+  assert.equal(cli("overview", restored).inventory.next_due, original.inventory.next_due);
+  assert.equal(cli("notes", restored)[0].note, "Private note");
+  assert.equal(cli("topics", restored).sessions, 1);
+  console.log("PASS edit, archive, delete, restore with a name conflict, preserve notes and reviews");
+}
+
 async function main() {
   const server = spawn(bin, ["study", "--no-open"], { env });
   let browser;
@@ -595,6 +664,7 @@ async function main() {
       await externalEditor(p);
     }
     await formatting(p);
+    await management(p);
     await click(p, "Close study room");
     await p.locator("dialog").getByRole("button", { name: "Close study room", exact: true }).click();
     await ready(p, ".closed");

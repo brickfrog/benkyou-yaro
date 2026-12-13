@@ -44,6 +44,30 @@ unresolved questions, next review and an optional **Plan more practice** brief.
 You decide whether to share the brief. Read it first, as it includes your goal,
 topic, prompts and a recent result.
 
+### Keeping a set current
+
+Choose the gear beside a set, then **Edit set**. **Edit details** changes
+the display title, description and target date. The terminal name stays
+the same. Correcting an activity preserves its id, notes and review date.
+Use **Add activities** for a different task. Finish the current prompt before
+editing it. If someone edits the course in another tab, reopen the editor
+before saving.
+
+**Archive** hides an activity from study and export. Restore it under
+**Archived activities**. **Delete** permanently removes that activity's
+material. Existing notes and past attempts remain. A required checkpoint or
+the last check on a linked topic needs a replacement in the course definition.
+A standalone topic disappears with its last question. Restore the question
+before an attached lesson.
+
+**Archive set** moves a set to **Archived sets** in the library. It is still
+available by name in the terminal. **Delete set** instead moves a stored
+set and its practice and session files into **Local Trash**. Restore them
+from the library. An existing set with the same name is preserved and the
+restored copy gets a fresh identifier. The backup in the data directory's
+`trash/` folder includes private notes. Banked programs and code workspaces
+stay in place. An arbitrary file opened by path cannot be deleted here.
+
 ### Practice a single topic
 
 Open a set's settings or its recap and choose **Topics & progress**. You can

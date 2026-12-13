@@ -21,6 +21,7 @@ const PAGE: &str = concat!(
     include_str!("../../assets/study/art.js"),
     include_str!("../../assets/study/format.js"),
     include_str!("../../assets/study/library.js"),
+    include_str!("../../assets/study/manage.js"),
     include_str!("../../assets/study/create.js"),
     include_str!("../../assets/study/session.js"),
     include_str!("../../assets/study/work.js"),
@@ -97,14 +98,20 @@ impl App {
             row["name"] = json!(name);
             rows.push(row);
         }
-        if let Some(path) = self.selected.as_ref().filter(|_| direct.is_none()) {
+        if let Some(path) = self
+            .selected
+            .as_ref()
+            .filter(|p| direct.is_none() && p.is_file())
+        {
             let mut row = overview(path)?;
             row["key"] = json!("selected");
             row["name"] = json!(path.file_stem().unwrap_or_default().to_string_lossy());
             rows.insert(0, row);
             direct = Some("selected".to_string());
         }
-        Ok(json!({"goals":rows, "samples":samples()?,"options":self.options,"selected":direct}))
+        Ok(
+            json!({"goals":rows,"has_trash":super::trash::has_backups(), "samples":samples()?,"options":self.options,"selected":direct}),
+        )
     }
 
     fn create(&self, request: Create) -> Result<Value, String> {
@@ -150,6 +157,26 @@ impl App {
             ("GET", "/api/library") => self.library(),
             ("GET", "/api/exercises") => super::coding::catalog(),
             ("GET", "/api/notes") => notebook(&key()?),
+            ("GET", "/api/editor") => super::manage::editor(&key()?),
+            ("GET", "/api/trash") => Ok(json!(super::trash::list()?)),
+            ("POST", "/api/restore") => {
+                #[derive(Deserialize)]
+                struct Restore {
+                    id: String,
+                }
+                let req: Restore = serde_json::from_slice(&http.body).map_err(|e| e.to_string())?;
+                super::trash::restore(&req.id)
+            }
+            ("POST", "/api/manage") => {
+                let req: super::manage::Request =
+                    serde_json::from_slice(&http.body).map_err(|e| format!("invalid edit: {e}"))?;
+                let stored = http.query.get("goal").and_then(|k| k.strip_prefix("goal/"));
+                let path = key()?;
+                if path.is_symlink() {
+                    return Err("cannot edit a linked goal".into());
+                }
+                super::manage::apply(&path, req, stored)
+            }
             ("GET", "/api/topics") => super::topics(&key()?),
             ("GET", "/api/export") => {
                 serde_json::to_value(super::export(&key()?)?).map_err(|e| e.to_string())

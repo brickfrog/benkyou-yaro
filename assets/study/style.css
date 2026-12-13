@@ -561,3 +561,18 @@ dialog input:not([type=radio]),dialog textarea,dialog select { margin: 6px 0; fo
 .formula { font-family: var(--serif); letter-spacing: 0; font-variant-numeric: lining-nums; }
 .formula sup, .formula sub { font-size: .73em; line-height: 0; }
 .spelling { color: #865223; font-weight: 600; }
+
+/* Course editor */
+.item-tools { display: flex; flex-wrap: wrap; gap: 15px; align-items: center; }
+.item-tools button { min-height: 36px; }
+.settings-card { padding: 26px; }
+.shelf { margin: 22px 0 10px; }
+.shelf summary { padding-bottom: 14px; gap: 16px; }
+.archive-group strong { overflow-wrap: anywhere; }
+.archive-group .topic-entry button { flex-shrink: 0; }
+.trash-link { margin-top: 22px; }
+.destructive { background: #a73222; }
+@media(max-width:600px) {
+ .settings-card { padding: 19px; }
+ .item-tools { gap: 21px; }
+}

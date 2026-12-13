@@ -23,7 +23,7 @@ pub(super) fn diagnostic(course: &Course, item: &Item) -> bool {
             }))
 }
 
-fn log(path: &Path) -> Result<Log, String> {
+pub(super) fn log(path: &Path) -> Result<Log, String> {
     let file = super::log_path(path);
     match std::fs::read(&file) {
         Ok(data) => serde_json::from_slice(&data).map_err(|e| format!("{}: {e}", file.display())),
@@ -69,7 +69,7 @@ pub fn overview(path: &Path) -> Result<Value, String> {
         .map(|h| &h.summary)
         .collect::<Vec<_>>();
     Ok(json!({
-        "target":course.graph.goal.target, "description":course.description,
+        "target":course.graph.goal.target, "description":course.description, "archived":course.archived,
         "inventory":planner::inventory(&course, &f, &log.notebook, today),
         "in_progress":active.is_some(), "completed":active.map(|s| s.results.len()),
         "options":active.map(|s| &s.options), "last":recent.first(),
@@ -731,7 +731,7 @@ fn notes(course: &Course, book: &Notebook) -> Vec<Value> {
     ids.into_iter()
         .map(|id| {
             json!({
-                "item":id, "prompt":book.prompts.get(id).or_else(||current.get(id).copied()),
+                "item":id, "prompt":current.get(id).copied().or_else(||book.prompts.get(id)),
                 "archived":!current.contains_key(id),
                 "note":book.notes.get(id), "starred":book.starred.contains(id)
             })

@@ -116,6 +116,7 @@ impl Addition {
         }
         let mut candidate: Course =
             serde_json::from_value(raw.clone()).map_err(|e| e.to_string())?;
+        super::manage::check_reserved(&raw, &candidate)?;
         candidate.validate()?;
         candidate.supply_probes()?;
         super::engine::check_active(path, &candidate)?;
@@ -127,7 +128,7 @@ impl Addition {
     }
 }
 
-fn read_json(path: &Path) -> Result<Value, String> {
+pub(super) fn read_json(path: &Path) -> Result<Value, String> {
     let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     serde_json::from_slice(&data).map_err(|e| format!("{}: {e}", path.display()))
 }

@@ -3,10 +3,12 @@
 mod author;
 mod coding;
 mod engine;
+mod manage;
 mod material;
 mod planner;
 mod samples;
 mod spelling;
+mod trash;
 pub mod web;
 
 pub use author::{check_repair, export, Addition};

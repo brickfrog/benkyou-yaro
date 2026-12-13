@@ -16,6 +16,8 @@ pub struct Course {
     pub items: Vec<Item>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    #[serde(default, skip_serializing, rename = "_archived")]
+    pub(super) archived: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -538,6 +540,7 @@ impl Course {
                 state: Default::default(),
             },
             items,
+            archived: false,
             description: None,
         };
         course.validate()?;

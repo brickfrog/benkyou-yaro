@@ -216,7 +216,10 @@ function manage(g) {
         icon("plus"),
         "Add activities"
       ),
-      button("secondary", "Export course", exportSet, icon("upload"), "Export course"),
+      div("mode-row",
+        button("secondary", "Edit set", () => { d.close(); return editSet(g); }, icon("edit"), "Edit set"),
+        button("secondary", "Export course", exportSet, icon("upload"), "Export course")
+      ),
       para(
         "small muted",
         "Export includes the prompts and answers. Your practice history and notes stay here. Custom code exercises need their banked files."
@@ -411,7 +414,8 @@ async function showTopics(key) {
 function renderLibrary() {
   state.page = "library";
   const lib = state.library,
-    goals = [...lib.goals].sort(
+    archived = lib.goals.filter((g) => g.archived),
+    goals = lib.goals.filter((g) => !g.archived).sort(
       (a, b) =>
         Number(!!b.in_progress) - Number(!!a.in_progress) || (b.last?.day || 0) - (a.last?.day || 0)
     );
@@ -470,6 +474,11 @@ function renderLibrary() {
       button("link", "Import material", () => createDialog("pairs"), "Import material", icon("arrow", 16))
     )
   );
+  if (archived.length) main.append(h("details", { class: "samples archive-group" },
+    h("summary", {}, title(2, "Archived sets (" + archived.length + ")"), icon("down")),
+    ...archived.map((g) => div("topic-entry", h("strong", {}, g.target),
+      button("link", "Manage " + g.target, () => editSet(g), "Manage", icon("settings", 16))))));
+  if (lib.has_trash) main.append(button("link subdued trash-link", "Local Trash", trashDialog));
   show(libraryHeader("library"), main);
 }
 
