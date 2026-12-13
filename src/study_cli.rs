@@ -5,6 +5,7 @@ use benkyou::{serve, store};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+const ANKI_MODES: &[&str] = &["--push", "--pull", "--use-anki", "--local"];
 const SETTINGS: &[&str] = &["--size", "--minutes", "--mode", "--image", "--topic"];
 const SWITCHES: &[&str] = &[
     "--preview",
@@ -43,6 +44,7 @@ impl Args {
             }
             let valid = match cmd {
                 "add" => matches!(name, "--from" | "--pairs" | "--format" | "--preview"),
+                "anki" => ANKI_MODES.contains(&name) || matches!(name, "--deck" | "--anki-addr"),
                 "export" => name == "--bundle",
                 "init" => matches!(
                     name,
@@ -77,7 +79,10 @@ impl Args {
             if !valid {
                 return Err(format!("{cmd}: unknown option {name}"));
             }
-            let value = if SWITCHES.contains(&name) || (cmd == "export" && name == "--bundle") {
+            let value = if SWITCHES.contains(&name)
+                || (cmd == "anki" && ANKI_MODES.contains(&name))
+                || (cmd == "export" && name == "--bundle")
+            {
                 String::new()
             } else {
                 it.next()
@@ -128,6 +133,30 @@ impl Args {
         opts.validate()?;
         Ok(opts)
     }
+    fn anki(&self) -> Result<String, String> {
+        use study::CardSync;
+        let options: Vec<_> = ANKI_MODES.iter().copied().filter(|f| self.has(f)).collect();
+        let mode = match options.as_slice() {
+            [] => CardSync::Preview,
+            ["--push"] => CardSync::Push,
+            ["--pull"] => CardSync::Pull,
+            ["--use-anki"] => CardSync::UseAnki,
+            ["--local"] => CardSync::Local,
+            _ => return Err("choose only one of --push, --pull, --use-anki or --local".into()),
+        };
+        let addr = self
+            .get("--anki-addr")
+            .or_else(|| std::env::var("BENKYOU_ANKI_ADDR").ok())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| benkyou::anki::DEFAULT_ADDR.to_owned());
+        let report = study::anki(&self.path()?, mode, self.get("--deck"), &addr)?;
+        if report["failed"].as_array().is_some_and(|v| !v.is_empty()) {
+            println!("{}", json(&report)?);
+            return Err("some Anki notes could not be written".into());
+        }
+        json(&report)
+    }
+
     fn import(&self, title: &str, file: &str) -> Result<Course, String> {
         let format = match self.get("--format") {
             Some(name) => serde_json::from_value(name.into())
@@ -246,6 +275,7 @@ pub fn run(cmd: &str, args: &[String]) -> Result<String, String> {
         a.get("--image").or_else(|| runner_image(&[])),
     );
     match cmd {
+        "anki" => a.anki(),
         "add" => {
             let load =
                 |name: &str| std::fs::read_to_string(name).map_err(|e| format!("{name}: {e}"));

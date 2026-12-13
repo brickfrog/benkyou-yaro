@@ -15,6 +15,7 @@ pub(super) struct Inventory {
     pub due: usize,
     pub new: usize,
     pub waiting: usize,
+    pub anki: usize,
     pub blocked: usize,
     pub next_due: Option<i64>,
     pub needs_practice: BTreeSet<String>,
@@ -28,6 +29,7 @@ struct Topic {
     activities: usize,
     new: usize,
     due: usize,
+    anki: usize,
     starred: usize,
     next_due: Option<i64>,
     requires: Vec<String>,
@@ -44,6 +46,7 @@ pub(super) fn topics(course: &Course, f: &Fluencies, book: &Notebook, day: i64) 
         row.starred += usize::from(book.starred.contains(&item.id));
         match catalog.timing(item) {
             Timing::Due(_) => row.due += 1,
+            Timing::Anki => row.anki += 1,
             Timing::New => row.new += 1,
             Timing::Later(d) => row.next_due = Some(row.next_due.map_or(d, |next| next.min(d))),
             _ => {}
@@ -98,9 +101,11 @@ enum Timing {
     Due(i64),
     Later(i64),
     Transfer,
+    Anki,
 }
 
 struct Catalog<'a> {
+    goal: &'a str,
     access: progress::Access,
     f: &'a Fluencies,
     book: &'a Notebook,
@@ -110,6 +115,7 @@ struct Catalog<'a> {
 impl<'a> Catalog<'a> {
     fn new(course: &'a Course, f: &'a Fluencies, book: &'a Notebook, today: i64) -> Self {
         Self {
+            goal: &course.graph.goal.id,
             access: progress::access(&course.graph, f, &SchedConfig::default()),
             f,
             book,
@@ -153,6 +159,15 @@ impl<'a> Catalog<'a> {
         };
         if review.source == progress::Source::Diagnostic {
             return Timing::Read;
+        }
+        if review.independent()
+            && self
+                .book
+                .anki
+                .as_ref()
+                .is_some_and(|a| a.owns(self.goal, item))
+        {
+            return Timing::Anki;
         }
         if let Format::Fluency { target_ms, .. } = item.format {
             return if review
@@ -227,6 +242,7 @@ pub(super) fn inventory(course: &Course, f: &Fluencies, book: &Notebook, today: 
         match timing {
             Timing::Blocked => inv.blocked += 1,
             Timing::Read => (),
+            Timing::Anki => inv.anki += 1,
             Timing::New => {
                 inv.new += 1;
                 if matches!(item.format, Format::Code { .. }) {

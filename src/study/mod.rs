@@ -3,6 +3,7 @@
 mod agenda;
 mod author;
 mod bundle;
+mod cards;
 mod coding;
 mod engine;
 mod import;
@@ -18,6 +19,7 @@ pub mod web;
 pub use agenda::agenda;
 pub use author::{check_repair, export, Addition};
 pub use bundle::Bundle;
+pub use cards::{anki, CardSync};
 pub use coding::Runner;
 pub(crate) use engine::recover_pending;
 pub use engine::{act, check_focus, notebook, overview, topics};
@@ -151,6 +153,8 @@ struct HistoryEntry {
 
 #[derive(Debug, Serialize, Deserialize, Default)]
 struct Notebook {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    anki: Option<cards::Snapshot>,
     notes: BTreeMap<String, String>,
     starred: BTreeSet<String>,
     read: BTreeSet<String>,

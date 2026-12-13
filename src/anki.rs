@@ -92,7 +92,7 @@ pub fn validate_cards(cards: &[Card], deck: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn search_literal(text: &str) -> String {
+pub(crate) fn search_literal(text: &str) -> String {
     let mut literal = String::new();
     for c in text.chars() {
         if matches!(c, '\\' | '"' | '*' | '_') {
@@ -351,13 +351,13 @@ impl AnkiConnect {
 
     /// Migrate an older GUID in place only when the match and its deck
     /// are unambiguous. Verify the returned fields before any update.
-    fn find_existing(&self, note: &Note, legacy: &str) -> Result<Option<u64>, String> {
+    fn find_existing(&self, note: &Note, legacy: Option<&str>) -> Result<Option<u64>, String> {
         let guid = &note.fields["BenkyouGuid"];
         let deck = search_literal(&note.deck_name);
-        let old = search_literal(legacy);
-        let query = format!(
-            r#""deck:{deck}" -"deck:{deck}::*" ("BenkyouGuid:{guid}" or "BenkyouGuid:{old}")"#
-        );
+        let old = legacy
+            .map(|key| format!(r#" or "BenkyouGuid:{}""#, search_literal(key)))
+            .unwrap_or_default();
+        let query = format!(r#""deck:{deck}" -"deck:{deck}::*" ("BenkyouGuid:{guid}"{old})"#);
         let found = self.call("findNotes", serde_json::json!({ "query": query }))?;
         let ids = found.as_array().ok_or("invalid findNotes result")?;
         let id = match ids.as_slice() {
@@ -370,7 +370,7 @@ impl AnkiConnect {
         let field = existing["fields"]["BenkyouGuid"]["value"].as_str();
         if existing["noteId"] != id
             || existing["modelName"] != note.model_name
-            || !(field == Some(guid) || field == Some(legacy))
+            || !(field == Some(guid) || legacy.is_some_and(|key| field == Some(key)))
         {
             return Err("existing note identity or model differs, left unchanged".into());
         }
@@ -454,6 +454,22 @@ impl AnkiConnect {
     /// existing note in place, so its review history and FSRS state survive.
     pub fn push(&self, cards: &[Card], deck: &str) -> Result<PushReport, String> {
         validate_cards(cards, deck)?;
+        self.push_notes(
+            deck,
+            cards.iter().map(|card| {
+                (
+                    card.to_note(deck),
+                    Some(note_guid(&card.concept_id, card.role)),
+                )
+            }),
+        )
+    }
+
+    pub(crate) fn push_notes(
+        &self,
+        deck: &str,
+        notes: impl Iterator<Item = (Note, Option<String>)>,
+    ) -> Result<PushReport, String> {
         self.call("createDeck", serde_json::json!({ "deck": deck }))?;
         let mut report = PushReport {
             added: vec![],
@@ -461,11 +477,9 @@ impl AnkiConnect {
             failed: vec![],
         };
 
-        for card in cards {
-            let legacy = note_guid(&card.concept_id, card.role);
-            let guid = scoped_guid(deck, &card.concept_id, card.role);
-            let note = card.to_note(deck);
-            match self.find_existing(&note, &legacy) {
+        for (note, legacy) in notes {
+            let guid = note.fields["BenkyouGuid"].clone();
+            match self.find_existing(&note, legacy.as_deref()) {
                 Ok(Some(id)) => {
                     let r = self.call(
                         "updateNoteFields",
@@ -477,9 +491,17 @@ impl AnkiConnect {
                     }
                 }
                 Ok(None) => {
-                    let r = self.call("addNote", serde_json::json!({ "note": note }));
-                    match r {
-                        Ok(_) => report.added.push(guid),
+                    let mut params = serde_json::json!({"note":note});
+                    // Identical prompts on separate study items can have
+                    // different keys. The deck-scoped lookup above handles identity.
+                    if legacy.is_none() {
+                        params["note"]["options"] = serde_json::json!({"allowDuplicate":true});
+                    }
+                    match self.call("addNote", params) {
+                        Ok(result) if result.as_u64().is_some() => report.added.push(guid),
+                        Ok(_) => report
+                            .failed
+                            .push((guid, "addNote did not return a note id".into())),
                         Err(e) => report.failed.push((guid, e)),
                     }
                 }

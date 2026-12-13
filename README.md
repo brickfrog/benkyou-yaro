@@ -171,7 +171,12 @@ learner code may see the checker while it runs. This is a personal learning
 tool. The legacy `--unsafe-host` switch runs scripts with your account's full
 permissions. The study room and `next` always require isolation for code.
 
-## Optional Anki export
+## Optional Anki review
+
+For study sets, `benkyou anki vocab` previews recall notes offline. Add
+`--push` to write them, `--pull` to refresh the queue in **Course health**
+or `--use-anki` to hand off reviews after a local pass. `--local` returns
+to built-in scheduling. [How the handoff works](docs/STUDY.md#reviewing-recall-questions-in-anki).
 
 `benkyou cards cards.json --deck Benkyou::Music` previews notes. Add `--push`
 to write to AnkiConnect. Use a distinct deck per course. A note's identity

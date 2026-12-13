@@ -440,3 +440,223 @@ fn only_a_unique_note_wholly_in_the_named_deck_is_migrated() {
         );
     }
 }
+
+fn study_command(goal: &std::path::Path, args: &[&str]) -> Value {
+    let result = Command::new(env!("CARGO_BIN_EXE_benkyou"))
+        .arg("anki")
+        .arg(goal)
+        .args(args)
+        .env_remove("BENKYOU_ANKI_ADDR")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    serde_json::from_slice(&result.stdout).unwrap()
+}
+
+#[test]
+fn study_notes_are_plain_text_private_and_stable_across_corrections() {
+    use benkyou::{store, study};
+    let tmp = store::Scratch::new(&std::env::temp_dir()).unwrap();
+    let file = tmp.path().join("test.json");
+    assert!(study::anki(&file, study::CardSync::Local, None, "127.0.0.1:1").is_err());
+    let mut course =
+        study::Course::from_pairs("Words", "Tea <b>& 茶 :: tea\nTea <b>& 茶 :: chai").unwrap();
+    store::save_json(&file, &course).unwrap();
+    let preview = study_command(&file, &["--deck", "Class 1", "--anki-addr", "127.0.0.1:1"]);
+    assert_eq!(preview["dry_run"], true);
+    assert_eq!(
+        preview["notes"]["q1"]["fields"]["Front"],
+        "Tea &lt;b&gt;&amp; 茶"
+    );
+    let guid = &preview["notes"]["q1"]["fields"]["BenkyouGuid"];
+    assert_ne!(*guid, preview["notes"]["q2"]["fields"]["BenkyouGuid"]);
+    assert!(!study::log_path(&file).exists());
+    course.items[0].prompt = "New question".into();
+    course.items[0].hint = Some("private hint".into());
+    store::save_json(&file, &course).unwrap();
+    let after = study_command(&file, &["--deck", "Class 1"]);
+    assert_eq!(*guid, after["notes"]["q1"]["fields"]["BenkyouGuid"]);
+    assert!(!after.to_string().contains("private hint"));
+    assert_ne!(
+        *guid,
+        study_command(&file, &["--deck", "Class 2"])["notes"]["q1"]["fields"]["BenkyouGuid"]
+    );
+    course.graph.goal.id = "different".into();
+    store::save_json(&file, &course).unwrap();
+    assert_ne!(
+        *guid,
+        study_command(&file, &["--deck", "Class 1"])["notes"]["q1"]["fields"]["BenkyouGuid"]
+    );
+}
+
+#[test]
+fn study_push_is_explicit_and_an_idempotent_update_respects_the_deck() {
+    use benkyou::{store, study};
+    let tmp = store::Scratch::new(&std::env::temp_dir()).unwrap();
+    let file = tmp.path().join("study.json");
+    let course = study::Course::from_pairs("Glossary", "Tree :: 木").unwrap();
+    store::save_json(&file, &course).unwrap();
+    let preview = study_command(&file, &[]);
+    let note = &preview["notes"]["q1"];
+    let deck = preview["deck"].as_str().unwrap();
+    for update in [false, true] {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let expected = note.clone();
+        let handle = std::thread::spawn(move || {
+            respond(
+                listener,
+                if update { 7 } else { 5 },
+                |action, data| match action {
+                    "version" => json!(6),
+                    "modelNames" => json!([MODEL_BASIC, MODEL_CLOZE]),
+                    "createDeck" => json!(1),
+                    "findNotes" => {
+                        assert!(data["query"]
+                            .as_str()
+                            .unwrap()
+                            .contains(expected["fields"]["BenkyouGuid"].as_str().unwrap()));
+                        if update {
+                            json!([10])
+                        } else {
+                            json!([])
+                        }
+                    }
+                    "notesInfo" => json!([{"noteId":10,"modelName":MODEL_BASIC,"cards":[11],
+                "fields":{"BenkyouGuid":{"value":expected["fields"]["BenkyouGuid"]}}}]),
+                    "cardsInfo" => json!([{"note":10,"deckName":expected["deckName"],"cardId":11}]),
+                    "updateNoteFields" => {
+                        assert!(update);
+                        assert_eq!(data["note"]["id"], 10);
+                        assert_eq!(data["note"]["fields"], expected["fields"]);
+                        Value::Null
+                    }
+                    "addNote" => {
+                        assert!(!update);
+                        assert_eq!(data["note"]["options"]["allowDuplicate"], true);
+                        assert_eq!(data["note"]["fields"], expected["fields"]);
+                        json!(10)
+                    }
+                    other => panic!("unexpected {other}"),
+                },
+            )
+        });
+        let result = study_command(&file, &["--push", "--anki-addr", &addr]);
+        handle.join().unwrap();
+        assert_eq!(result["deck"], deck);
+        assert_eq!(
+            result[if update { "updated" } else { "added" }],
+            json!([note["fields"]["BenkyouGuid"]])
+        );
+    }
+}
+
+#[test]
+fn anki_snapshot_controls_only_matching_reviews_after_local_success() {
+    use benkyou::{store, study};
+    use study::{Action, Request, Runner};
+    let tmp = store::Scratch::new(&std::env::temp_dir()).unwrap();
+    let file = tmp.path().join("study.json");
+    let mut course = study::Course::from_pairs(
+        "Study",
+        "one :: 1\ntwo :: 2\nthree :: 3\nfour :: 4\nfive :: 5\nsix :: 6",
+    )
+    .unwrap();
+    store::save_json(&file, &course).unwrap();
+    let act = |action| study::act(&file, Request::new(action), &Runner::default()).unwrap();
+    act(Action::Open);
+    let mut note = Request::new(Action::Save);
+    note.edits.note = Some("private study notes".into());
+    let saved = study::act(&file, note, &Runner::default()).unwrap();
+    let prep = study_command(&file, &["--deck", "Benkyou::Test"]);
+    assert!(!prep.to_string().contains("private study notes"));
+    let fake = |flag, wrong_deck: bool| {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let notes = prep["notes"].clone();
+        let handle = std::thread::spawn(move || {
+            respond(listener, 6, |action, data| match action {
+                "version" => json!(6),
+                "findCards" => {
+                    let q = data["query"].as_str().unwrap();
+                    assert!(q.contains(r#""deck:Benkyou::Test" -"deck:Benkyou::Test::*""#));
+                    assert!(q.contains("BenkyouGuid:benkyou:study:"));
+                    if q.ends_with(" is:due") {
+                        json!([1, 3])
+                    } else if q.ends_with(" is:new") {
+                        json!([2])
+                    } else if q.contains("is:suspended") {
+                        json!([4])
+                    } else {
+                        json!([1, 2, 3, 4, 5])
+                    }
+                }
+                "cardsInfo" => {
+                    let deck = if wrong_deck {
+                        "elsewhere"
+                    } else {
+                        "Benkyou::Test"
+                    };
+                    let mut rows = Vec::new();
+                    for id in 1..=5 {
+                        let mut fields = json!({});
+                        for (k, v) in notes[format!("q{id}")]["fields"].as_object().unwrap() {
+                            fields[k] = json!({"value":v});
+                        }
+                        if id == 3 {
+                            fields["Front"]["value"] = json!("edited on phone");
+                        }
+                        rows.push(json!({
+                            "cardId":id, "note":id+10, "fields":fields, "modelName":MODEL_BASIC,
+                            "deckName":deck, "reps":8, "lapses":2
+                        }));
+                    }
+                    Value::Array(rows)
+                }
+                _ => panic!("unexpected write {action}"),
+            })
+        });
+        let result = study::anki(&file, flag, Some("Benkyou::Test".into()), &addr);
+        handle.join().unwrap();
+        result
+    };
+    let status = fake(study::CardSync::Pull, false).unwrap();
+    assert_eq!(status["summary"]["use_anki"], false);
+    for key in ["due", "new", "inactive", "changed", "missing", "scheduled"] {
+        assert_eq!(status["summary"]["counts"][key], 1);
+    }
+    assert_eq!(status["items"]["q1"]["reviews"], 8);
+    assert!(!store::fluency_path(&file).exists());
+    let delegated = fake(study::CardSync::UseAnki, false).unwrap();
+    assert_eq!(delegated["summary"]["use_anki"], true);
+    let s = act(Action::Open);
+    assert_eq!(s["revision"], saved["revision"]);
+    assert_eq!(s["inventory"]["new"], 6);
+    assert_eq!(s["note"], "private study notes");
+    for i in 1..=6 {
+        let result = act(Action::Answer {
+            answer: i.to_string(),
+        });
+        assert_eq!(
+            result["credit"]["due_day"].is_null(),
+            matches!(i, 1 | 2 | 5)
+        );
+        act(Action::Continue);
+    }
+    let report = study::agenda(&file).unwrap();
+    assert_eq!(report["anki"]["delegated"], 3);
+    assert!(!report["brief"].to_string().contains("Benkyou::Test"));
+    let before = std::fs::read(study::log_path(&file)).unwrap();
+    assert!(fake(study::CardSync::Pull, true).is_err());
+    assert_eq!(std::fs::read(study::log_path(&file)).unwrap(), before);
+    course.items[0].prompt = "Edited locally".into();
+    store::save_json(&file, &course).unwrap();
+    assert_eq!(study::overview(&file).unwrap()["inventory"]["anki"], 2);
+    study_command(&file, &["--local", "--anki-addr", "127.0.0.1:1"]);
+    assert_eq!(study::overview(&file).unwrap()["inventory"]["waiting"], 6);
+    assert_eq!(study::overview(&file).unwrap()["inventory"]["anki"], 0);
+}

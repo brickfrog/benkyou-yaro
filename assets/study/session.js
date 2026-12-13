@@ -376,6 +376,7 @@ function feedback(s) {
   const kind = s.result.result;
   const positive = ["correct", "self_rated"].includes(kind);
   let sub = c.due_day != null ? "Review " + when(c.due_day, s.today) + "." : "";
+  if (positive && p.anki_review) sub = "Anki handles the next review.";
   if (kind === "assisted")
     sub =
       p.kind === "code"

@@ -58,11 +58,24 @@ async function showAgenda(key) {
         downloadText("course-brief.json", JSON.stringify(brief, null, 2) + "\n", "application/json"),
         icon("download"), "Download course brief"));
     else requests.append(para("muted", "Your course has no outstanding requests."));
+    const a = data.anki;
+    const queue = a && div("paper stack compact settings-card",
+      text("eyebrow", "Anki"),
+      title(2, a.deck),
+      para("", (a.counts.due || 0) + " due · " + (a.counts.new || 0) + " new · " +
+        (a.counts.scheduled || 0) + " scheduled"),
+      para("small muted", (a.counts.missing || 0) + " missing · " + (a.counts.changed || 0) +
+        " changed · " + (a.counts.inactive || 0) + " suspended or buried"),
+      para("small", a.use_anki ? plural(a.delegated, "local review") + " handed off to Anki." :
+        "Benkyou still schedules these reviews."),
+      para("small muted", "Snapshot from " + new Date(a.day * 86400000).toLocaleDateString(undefined, { timeZone: "UTC" }) +
+        ". Use benkyou anki with --pull to refresh.")
+    );
     show(libraryHeader("library"),
       div("wrap topic-intro",
         button("plain back", "All sets", () => leave(), icon("back", 17), "All sets"),
         text("eyebrow", "Course health"), title(1, data.target)),
-      div("wrap study-layout topic-layout agenda", div("stack", focus, requests), div("stack", schedule, calibration)));
+      div("wrap study-layout topic-layout agenda", div("stack", focus, requests), div("stack", schedule, calibration, queue)));
     document.title = data.target + " · Course health";
   });
 }

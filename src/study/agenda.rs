@@ -175,7 +175,7 @@ fn report(course: &Course, f: &Fluencies, book: &Notebook, today: i64) -> Value 
     let focus:Vec<_>=focus.into_iter().map(|(locked,recent,blocked,id,assisted)|json!({
         "id":id,"title":graph.node(id).map(|n|&n.title),"locked":locked,"blocking":blocked.0,"recent_difficulties":recent.0,"assisted":assisted,
     })).collect();
-    json!({
+    let mut report = json!({
         "goal":graph.goal.id,"target":graph.goal.target,"today":today,"pace":pace(graph,&access,today),
         "calibration":calibration(&graph.state),"bottlenecks":focus,
         "needs_practice":practice,"needs_variant":variant,"probes_needing_rewrite":rewrites,"thin_topics":thin,
@@ -185,7 +185,12 @@ fn report(course: &Course, f: &Fluencies, book: &Notebook, today: i64) -> Value 
                 "Replace unclear probes, supply missing performances and create fresh transfer problems. Thin topics are optional enrichment.",
                 "Keep prerequisite links and stable ids. Gate executable work locally. Preview new items together with benkyou add before appending."
             ]}
-    })
+    });
+    if let Some(snapshot) = &book.anki {
+        report["anki"] = snapshot.summary(course);
+        report["anki"]["delegated"] = json!(inventory.anki);
+    }
+    report
 }
 
 #[cfg(test)]

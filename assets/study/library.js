@@ -130,7 +130,7 @@ function goalRow(g) {
         ? inv.new + " available"
         : inv.next_due
           ? "Next review " + when(inv.next_due, g.today)
-          : "No reviews due";
+          : inv.anki ? plural(inv.anki, "review") + " in Anki" : "No reviews due";
   const label = g.in_progress ? "Resume" : g.sessions ? "Study" : "Start";
   const open = button(
     "goal-row",
@@ -265,7 +265,7 @@ async function showTopics(key) {
                 ? t.new + " available"
                 : t.next_due
                   ? "Review " + when(t.next_due, data.today)
-                  : "No reviews due";
+                  : t.anki ? plural(t.anki, "review") + " in Anki" : "No reviews due";
       const status = locked
         ? "Locked"
         : t.demonstrated

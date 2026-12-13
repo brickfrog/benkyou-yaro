@@ -134,6 +134,11 @@ USAGE
       cannot tell whether a grader can actually judge a `skill` node - that call is
       yours.
 
+  benkyou anki <goal> [--deck NAME] [--push|--pull|--use-anki|--local] [--anki-addr HOST:PORT]
+      Preview recall notes locally. --push writes to AnkiConnect. --pull refreshes
+      queue status. --use-anki refreshes and delegates reviews after a local pass.
+      --local restores built-in reviews and clears the snapshot without contacting Anki.
+
   benkyou cards <cards.json> [--deck NAME] [--push] [--anki-addr HOST:PORT]
       Build Anki notes from generated cards. Prints them and stops; pass --push
       to write them. Note identity comes from deck + concept + role, never from the card
@@ -422,6 +427,7 @@ fn run(args: &[String]) -> Result<String, String> {
     if matches!(
         cmd,
         "add"
+            | "anki"
             | "export"
             | "init"
             | "samples"

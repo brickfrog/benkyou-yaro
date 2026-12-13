@@ -516,7 +516,17 @@ impl Context<'_> {
             if diagnostic {
                 review.source = Source::Diagnostic;
             }
-            let credit = progress::apply(&self.course.graph, self.f, &item.node, review.clone())?;
+            let mut credit =
+                progress::apply(&self.course.graph, self.f, &item.node, review.clone())?;
+            if review.independent()
+                && self
+                    .book
+                    .anki
+                    .as_ref()
+                    .is_some_and(|a| a.owns(&self.course.graph.goal.id, item))
+            {
+                credit.due_day = None;
+            }
             let outcome = if diagnostic {
                 ResultKind::Diagnostic
             } else if review.score < 1. {
@@ -668,6 +678,14 @@ fn view(
             json!({"completed":progress::completed(node,f),"total":node.checkpoints.len()});
     }
     prompt["reason"] = json!(turn.reason);
+    if log
+        .notebook
+        .anki
+        .as_ref()
+        .is_some_and(|a| a.owns(&course.graph.goal.id, item))
+    {
+        prompt["anki_review"] = json!(true);
+    }
     if let Format::Fluency { target_ms, .. } = item.format {
         prompt["drill"] = json!(progress::last_for(f, &item.node, &item.key())
             .and_then(|r| r.drill)

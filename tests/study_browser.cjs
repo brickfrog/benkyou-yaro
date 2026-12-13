@@ -4,6 +4,7 @@
 const { chromium } = require("playwright-core");
 const { spawn, execFileSync } = require("node:child_process");
 const { once } = require("node:events");
+const { createServer } = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
@@ -861,6 +862,57 @@ async function agenda(p) {
   console.log("PASS deadline, calibration, blocked topics, focused practice and private course brief");
 }
 
+async function ankiHandoff(p) {
+  const file = path.join(base, "recall.txt");
+  fs.writeFileSync(file, "茶 :: tea");
+  cli("init", "handoff", "--pairs", file, "--title", "Anki handoff");
+  const note = cli("anki", "handoff").notes.q1;
+  const fields = Object.fromEntries(Object.entries(note.fields).map(([k, value]) => [k, { value }]));
+  const mock = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const { action, params } = JSON.parse(body);
+    let result;
+    if (action === "version") result = 6;
+    else if (action === "findCards") result = /is:new|is:suspended/.test(params.query) ? [] : [1];
+    else if (action === "cardsInfo")
+      result = [{ cardId: 1, deckName: note.deckName, modelName: note.modelName, fields, reps: 2, lapses: 0 }];
+    else throw new Error("Unexpected Anki write " + action);
+    const response = JSON.stringify({ result, error: null });
+    res.writeHead(200, { "Content-Length": Buffer.byteLength(response) });
+    res.end(response);
+  });
+  mock.listen(0, "127.0.0.1");
+  await once(mock, "listening");
+  try {
+    const addr = "127.0.0.1:" + mock.address().port;
+    const proc = spawn(bin, ["anki", "handoff", "--use-anki", "--anki-addr", addr], { env });
+    proc.stderr.pipe(process.stderr);
+    assert.equal((await once(proc, "exit"))[0], 0);
+  } finally {
+    mock.close();
+  }
+  await p.reload();
+  await press(p, "new", "Start Anki handoff");
+  await p.fill("#answer", "tea");
+  const checked = await press(p, "answer", "Check answer");
+  assert.equal(checked.credit.due_day, null);
+  assert.match(await p.innerText("#app"), /Anki handles the next review/);
+  await press(p, "continue", "Continue");
+  await click(p, "All sets");
+  await click(p, "Manage Anki handoff");
+  await click(p, "Course health");
+  await ready(p, ".agenda");
+  assert.match(await p.innerText(".agenda"), /1 due .*1 local review handed off to Anki/s);
+  await ensureFits(p);
+  await click(p, "All sets");
+  cli("anki", "handoff", "--local");
+  assert.equal(cli("overview", "handoff").inventory.waiting, 1);
+  await p.reload();
+  await ready(p, ".goal-row");
+  console.log("PASS Anki snapshot, local handoff, offline study and return to local reviews");
+}
+
 async function main() {
   const server = spawn(bin, ["study", "--no-open"], { env });
   let browser;
@@ -906,6 +958,7 @@ async function main() {
     await management(p);
     await placement(p);
     await agenda(p);
+    await ankiHandoff(p);
     await drills(p);
     await noteFiles(p);
     await pickTask(p);

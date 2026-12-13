@@ -322,6 +322,7 @@ function renderSummary(s) {
     para("muted", inv.demonstrated + " of " + inv.topics + " topics demonstrated."),
     h("progress", { max: inv.topics, value: inv.demonstrated, "aria-label": "Demonstrated topics" }),
     para("small muted", inv.due + " due · " + inv.new + " available · " + inv.blocked + " locked"),
+    inv.anki > 0 && para("small muted", plural(inv.anki, "review") + " in Anki"),
     inv.needs_practice.length > 0 &&
       para("small", "Add a checked exercise for " + inv.needs_practice.join(", ") + "."),
     inv.needs_variant.length > 0 &&

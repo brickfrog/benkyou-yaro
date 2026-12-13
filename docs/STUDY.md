@@ -452,6 +452,43 @@ available activities remain usable. Check `benkyou runner` for container
 status. A custom exercise needs to be gated locally with the same backend,
 image and runner semantics as the study session.
 
+## Reviewing recall questions in Anki
+
+Local review works without Anki. To use an existing Anki collection, open
+Anki with AnkiConnect enabled. Preview the study set first.
+
+```sh
+benkyou anki vocab
+benkyou anki vocab --push
+benkyou anki vocab --pull
+benkyou anki vocab --use-anki
+benkyou anki vocab --local
+```
+
+| Command option | Effect |
+|---|---|
+| No option | Offline preview of the deck and every eligible note. |
+| `--push` | Add or update authored `recall` questions. Copies the prompt, accepted answers, explanation and course title. Running it again can overwrite Anki-side edits to those fields. |
+| `--pull` | Save a private snapshot of queue status and review counts. Refresh **Course health** to see it. |
+| `--use-anki` | Pull and hand off matching cards to Anki after an independent answer here. Complete the subsequent reviews in Anki. |
+| `--local` | Forget the snapshot and use the local review dates again. Works offline. |
+
+The default deck is `Benkyou::GOAL`. To choose another, supply `--deck NAME`
+on both the first push and the first pull or handoff. Benkyou remembers the
+deck with the snapshot. Each note's identity uses the deck, goal id and
+item id, so you can correct a prompt and push again without creating a new
+card. Use distinct decks for separate copies of the same course. Removing
+or archiving local material leaves Anki notes alone.
+
+Only the explicit push, pull and handoff commands contact
+[AnkiConnect](https://github.com/FooSoft/anki-connect/blob/master/API_LEGACY.md).
+The snapshot uses [Anki's queue searches](https://docs.ankiweb.net/manual/searching)
+and stays unchanged until you pull again. Refresh it after Anki edits, moves,
+suspensions or reviews. A missing, changed, buried or suspended card uses
+the local schedule. You can still use Extra practice. A local miss brings
+the item back into practice here. No Anki counts or grades unlock topics,
+and no Benkyou attempts, hints, submissions or private notes are uploaded.
+
 ## Storage and recovery
 
 A name resolves under `$XDG_DATA_HOME/benkyou/goals`, usually
