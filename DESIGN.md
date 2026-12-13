@@ -142,7 +142,8 @@ One file per goal, plain and diffable:
     "id": "partial_pooling",              // stable slug, [a-z0-9_]
     "title": "Partial pooling",
     "kind": "fact | concept | skill | tool | context",
-    "probe": "...",                       // the question that proves it. NOT a noun.
+    "probe": "...",                       // a checkable question
+    "probe_answer": "...",                // optional reference after attempting
     "goals": ["...", "..."],              // specific learning objectives
     "checkpoints": ["explain", "apply"],  // optional matching item ids
     "cost_minutes": 90,

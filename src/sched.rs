@@ -505,6 +505,7 @@ mod tests {
             relevance: 1.0,
             provenance: Provenance::User,
             gradable: true,
+            probe_answer: None,
             checkpoints: vec![],
         }
     }

@@ -322,6 +322,7 @@ impl TextOptions {
                 cost_minutes: 1,
                 provenance: Provenance::User,
                 gradable: target_ms.is_some(),
+                probe_answer: None,
                 checkpoints: vec![],
             });
             items.push(Item {

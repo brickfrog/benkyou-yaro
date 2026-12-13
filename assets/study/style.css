@@ -599,6 +599,7 @@ dialog input:not([type=radio]),dialog textarea,dialog select { margin: 6px 0; fo
 .placement .paper { min-width: 0; }
 .placement h3 { font-size: 1.2rem; }
 .placement .probe { font-size: clamp(1.35rem, 2vw, 1.85rem); line-height: 1.4; }
+.placement .probe-answer { display: block; background: #f2f6ef; white-space: pre-wrap; overflow-wrap: anywhere; }
 .placement-summary { gap: 12px; }
 .placement-summary .eyebrow { color: var(--green); }
 .placement-summary progress { width: 100%; }

@@ -847,11 +847,14 @@ async function placement(p) {
   assert.equal(await p.textContent(".probe"), placed.question.probe);
   await p.getByLabel("How do you expect to do?").selectOption("yes");
   await p.getByLabel("Your response").fill("Do not save this text.");
+  assert.equal(await p.locator(".probe-answer").count(), 0);
   await click(p, "Check myself");
   await ready(p, ".rubric");
+  assert.match(await p.innerText(".probe-answer"), /我想要两杯咖啡/);
+  assert.equal(cli("placement", key).revision, placed.revision);
   await screenshot(p, "probe");
   await click(p, "I got it");
-  await p.getByText("Respond to the server asking whether you want tea or coffee.").waitFor();
+  await p.getByText(/The server asks “茶还是咖啡？”/).waitFor();
   await p.reload();
   await ready(p, ".probe");
   assert.equal(await p.getByLabel("Your response").inputValue(), "");

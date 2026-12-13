@@ -1222,6 +1222,7 @@ fn example_graph() -> Graph {
                 relevance: 1.0,
                 provenance: Provenance::JobDesc,
                 gradable: true,
+                probe_answer: None,
                 checkpoints: vec![],
             },
             Node {
@@ -1237,6 +1238,7 @@ fn example_graph() -> Graph {
                 relevance: 0.8,
                 provenance: Provenance::Llm,
                 gradable: true,
+                probe_answer: None,
                 checkpoints: vec![],
             },
             Node {
@@ -1255,6 +1257,7 @@ fn example_graph() -> Graph {
                 relevance: 1.0,
                 provenance: Provenance::User,
                 gradable: true,
+                probe_answer: None,
                 checkpoints: vec![],
             },
             // The point of the flag: a real skill on the critical path that no script
@@ -1274,6 +1277,7 @@ fn example_graph() -> Graph {
                 relevance: 0.8,
                 provenance: Provenance::JobDesc,
                 gradable: false,
+                probe_answer: None,
                 checkpoints: vec![],
             },
         ],

@@ -160,6 +160,8 @@ isolation. Use trusted material. No imported verdict counts.
   `provenance` (`llm`, `user` or `job_desc`). Use `fact`, `concept` or `context`
   for knowledge. Use `skill` or `tool` for performance. Set `gradable: false`
   when a script cannot judge it, such as a conversation or drawing.
+  Include a short `probe_answer` for comparison in browser placement.
+  Keep it current when rewriting the probe. Accept equally valid answers.
   For a calendar target, set `goal.deadline` to `YYYY-MM-DD`. Use
   `agenda GOAL` for the estimated minutes per day including today in UTC.
 - Preview repairs with `benkyou validate GOAL --preview`. Applying `validate`

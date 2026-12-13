@@ -10,7 +10,8 @@
       "id": "amount",
       "title": "Amount and molar mass",
       "kind": "concept",
-      "probe": "What quantity does g/mol measure?",
+      "probe": "What quantity has units of g/mol? What do the numerator and denominator measure?",
+      "probe_answer": "Molar mass. Grams measure mass and moles measure amount of substance. A molar mass of 18 g/mol means one mole has a mass of 18 g.",
       "goals": [
         "Distinguish mass from amount.",
         "Recall the unit for molar mass."
@@ -28,7 +29,8 @@
       "id": "to-mass",
       "title": "From amount to mass",
       "kind": "concept",
-      "probe": "Use a molar mass to find the mass of a sample.",
+      "probe": "A sample contains 0.25 mol of a substance with a molar mass of 44 g/mol. What is its mass? Show the units.",
+      "probe_answer": "0.25 mol × 44 g/mol = 11 g. Multiplying by molar mass cancels mol and leaves grams.",
       "goals": [
         "Cancel mol to leave g."
       ],
@@ -41,7 +43,8 @@
       "id": "to-moles",
       "title": "From mass to amount",
       "kind": "concept",
-      "probe": "Convert a measured mass into moles.",
+      "probe": "A substance has a molar mass of 24 g/mol. How many moles are in 12 g? Write the conversion factor you used.",
+      "probe_answer": "12 g × (1 mol / 24 g) = 0.50 mol. Use the reciprocal of molar mass so the grams cancel.",
       "goals": [
         "Convert a mass to an amount.",
         "Choose the factor that cancels grams."
@@ -59,7 +62,8 @@
       "id": "explain",
       "title": "Explain a conversion",
       "kind": "skill",
-      "probe": "Correct a classmate’s conversion by tracking units.",
+      "probe": "A classmate divides 3.0 mol by 18 g/mol to find a mass in grams. Use the units to correct their calculation.",
+      "probe_answer": "Dividing leaves mol²/g. Multiply instead. 3.0 mol × 18 g/mol = 54 g, with mol canceling out.",
       "goals": [
         "Name the operation and show which units cancel."
       ],

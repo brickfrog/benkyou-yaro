@@ -71,12 +71,18 @@ function placementPage(key, data, stage) {
       prediction: predict.input.value ? predict.input.value === "yes" : null });
     const controls = div("stack compact");
     const unsure = () => button("secondary", "I don’t know", () => judge("fail"));
-    const compare = () => {
+    const compare = () => exclusive("Loading the answer guide…", async () => {
+      const { goals, answer } = await api("placement?goal=" + encodeURIComponent(key), {
+        action: "compare",
+        revision: data.revision,
+        node: q.node,
+      });
       predict.input.disabled = true;
       draft.input.readOnly = true;
-      const rubric = q.goals.length ? q.goals : ["I could explain the entire answer without help."];
+      const rubric = goals.length ? goals : ["I could explain the entire answer without help."];
       controls.replaceChildren(
         h("strong", {}, "Check your work"),
+        ...(answer ? [div("callout probe-answer", ...richText(answer))] : []),
         h("ul", { class: "rubric" }, ...rubric.map((r) => h("li", {}, ...richText(r)))),
         para("small muted", "Use your judgement. Only a complete, independent answer counts as a pass."),
         div("placement-actions mode-row",
@@ -84,7 +90,7 @@ function placementPage(key, data, stage) {
           button("secondary", "Partly", () => judge("partial")),
           button("primary", "I got it", () => judge("pass")))
       );
-    };
+    });
     controls.append(div("spread placement-actions", unsure(), button("primary", "Check myself", compare)));
     body = div("paper stack",
       div("spread", text("eyebrow subject", q.title), text("small muted", plural(data.asked, "probe") + " seen")),

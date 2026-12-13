@@ -54,9 +54,11 @@ a gap and sets aside dependent topics for study. Leave a topic undecided if
 you are unsure. Placement never overwrites an active practice prompt.
 
 Answer each probe aloud, on paper or in the scratch field. Scratch text
-stays in the current tab. **Check myself** reveals the objectives for an
-honest self-assessment. **I don’t know** records a miss. **Question is
-unclear** flags the prompt for rewriting without grading the learner.
+stays in the current tab. **Check myself** reveals the objectives and
+the author's worked answer when available. Comparing a response records
+no grade. Judge your own work, or use **I don’t know** to record a miss.
+**Question is unclear** flags the prompt for rewriting without grading
+the learner.
 The app shows how many still-undecided topics each verdict can resolve.
 A partial answer can establish prerequisites. When an edge needs only
 some objectives, passing the child cannot prove the entire parent.
@@ -250,6 +252,9 @@ The same format is used by the [Mandarin](../assets/study/mandarin.json),
 
 Here is a small `rhythm.json` you can study with
 `benkyou init rhythm --from rhythm.json` and `benkyou study rhythm`.
+The optional `probe_answer` gives a learner a way to check their own
+response in placement. Update it whenever you rewrite the question.
+The course export includes this answer. The authoring brief omits it.
 
 ```json
 {
@@ -259,11 +264,13 @@ Here is a small `rhythm.json` you can study with
     {
       "id": "count", "title": "Count beats", "kind": "concept",
       "probe": "How many beats does a half note take in 4/4?",
+      "probe_answer": "Two beats. A quarter note lasts one beat in 4/4.",
       "cost_minutes": 3, "relevance": 1, "provenance": "user"
     },
     {
       "id": "clap", "title": "Keep a pulse", "kind": "skill", "gradable": false,
-      "probe": "Can you clap the notes over a steady pulse?",
+      "probe": "Clap a half note and two quarter notes over four even taps. Which beats get a clap?",
+      "probe_answer": "Clap on beats 1, 3 and 4. Keep tapping on beat 2 while the first note lasts.",
       "cost_minutes": 4, "relevance": 1, "provenance": "user"
     }
   ],

@@ -11,6 +11,7 @@
       "title": "Tea and coffee",
       "kind": "fact",
       "probe": "What do 茶 and 咖啡 mean?",
+      "probe_answer": "茶 (chá) means tea. 咖啡 (kāfēi) means coffee.",
       "goals": [
         "Recognize 茶 on a menu.",
         "Recognize 咖啡 on a menu."
@@ -29,6 +30,7 @@
       "title": "Counting cups",
       "kind": "concept",
       "probe": "How would you ask for two cups of tea?",
+      "probe_answer": "两杯茶 (liǎng bēi chá) means two cups of tea. Use 两 for two before the measure word 杯.",
       "goals": [
         "Use 两 before 杯 to count two cups."
       ],
@@ -41,7 +43,8 @@
       "id": "request",
       "title": "Making a request",
       "kind": "skill",
-      "probe": "Order a drink in Mandarin and say thank you.",
+      "probe": "Ask for two cups of coffee in Mandarin and thank the server.",
+      "probe_answer": "我想要两杯咖啡，谢谢。\nWǒ xiǎng yào liǎng bēi kāfēi, xièxie.\nOther natural requests count if you asked for two cups of coffee and thanked the server.",
       "goals": [
         "Choose a quantity, a measure word and a drink.",
         "Make your request clear without looking at a script."
@@ -59,7 +62,8 @@
       "id": "conversation",
       "title": "A short exchange",
       "kind": "skill",
-      "probe": "Respond to the server asking whether you want tea or coffee.",
+      "probe": "The server asks “茶还是咖啡？” Choose a drink, say how many cups you want and close politely.",
+      "probe_answer": "一杯茶，谢谢。\nYì bēi chá, xièxie.\nThat asks for one cup of tea. A different drink or quantity also works.",
       "goals": [
         "Choose a drink and a quantity.",
         "Close the exchange politely."

@@ -523,7 +523,7 @@ impl Course {
                 format!("@probe:{}", node.id),
                 Format::SelfCheck {
                     rubric,
-                    sample: None,
+                    sample: node.probe_answer.clone(),
                 },
             );
         }

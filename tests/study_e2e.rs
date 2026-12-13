@@ -561,7 +561,11 @@ fn legacy_skill_probe_is_a_diagnostic_and_calls_for_a_checked_exercise() {
     let first = l.ok(&["next", "old"]);
     assert_eq!(first["prompt"]["diagnostic"], true);
     assert_eq!(first["prompt"]["id"], "@probe:find_pair");
-    l.ok(&["next", "old", "--answer", "My idea"]);
+    let guide = course["nodes"][0]["probe_answer"].as_str().unwrap();
+    assert!(!first.to_string().contains(guide));
+    assert!(first["prompt"].get("answer_key").is_none());
+    let comparison = l.ok(&["next", "old", "--answer", "My idea"]);
+    assert_eq!(comparison["prompt"]["answer_key"], guide);
     let feedback = l.ok(&["next", "old", "--rate", "good"]);
     assert_eq!(feedback["credit"]["source"], "diagnostic");
     assert_eq!(feedback["inventory"]["demonstrated"], 0);

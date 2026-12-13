@@ -23,6 +23,9 @@ enum Change {
         known: Vec<String>,
         unknown: Vec<String>,
     },
+    Compare {
+        node: String,
+    },
     Record {
         node: String,
         verdict: Verdict,
@@ -93,7 +96,7 @@ fn view(graph: &Graph, f: &Fluencies, busy: bool) -> Value {
                 .filter(unresolved)
                 .count();
             out["question"] = json!({"node":q.node,"title":node.title,"kind":node.kind,
-                "probe":q.probe,"goals":node.goals,"gain":q.gain,"ancestors":ancestors,"descendants":descendants,
+                "probe":q.probe,"gain":q.gain,"ancestors":ancestors,"descendants":descendants,
                 "reask":graph.state.reask.as_ref()==Some(&q.node)});
         }
     }
@@ -119,9 +122,21 @@ pub(super) fn interview(path: &Path, req: Option<Request>) -> Result<Value, Stri
         if req.revision != revision(&graph, &f) {
             return Err("Placement changed in another tab or terminal. Reload to resume.".into());
         }
+        let current = |node: &str| {
+            if view(&graph, &f, false)["question"]["node"] != node {
+                return Err("Answer the current placement question.");
+            }
+            graph.node(node).ok_or("unknown topic")
+        };
         let mut state = graph.state.clone();
         let now = store::now_iso();
         match req.change {
+            Change::Compare { node } => {
+                // Revealing the guide is read-only. Only a subsequent
+                // judgement counts, and no scratch response is collected.
+                let n = current(&node)?;
+                return Ok(json!({"goals": n.goals, "answer": n.probe_answer}));
+            }
             Change::Seed { known, unknown } => {
                 let ready = progress::ready(&graph, &f);
                 if known.iter().chain(&unknown).any(|id| {
@@ -151,11 +166,7 @@ pub(super) fn interview(path: &Path, req: Option<Request>) -> Result<Value, Stri
                 verdict,
                 prediction,
             } => {
-                let current = view(&graph, &f, false);
-                if current["question"]["node"] != node {
-                    return Err("Answer the current placement question.".into());
-                }
-                let n = graph.node(&node).ok_or("unknown topic")?;
+                let n = current(&node)?;
                 if let Some(confident) = prediction.filter(|_| verdict != Verdict::Skip) {
                     assess::claim(&graph, &mut state, &node, confident, &now);
                 }
@@ -175,6 +186,41 @@ mod tests {
     fn change(path: &Path, info: &Value, mut edit: Value) -> Result<Value, String> {
         edit["revision"] = info["revision"].clone();
         interview(path, Some(serde_json::from_value(edit).unwrap()))
+    }
+
+    #[test]
+    fn comparing_releases_only_the_current_guide_without_a_grade_or_a_write() {
+        let scratch = store::Scratch::new(&std::env::temp_dir()).unwrap();
+        let path = &scratch.path().join("guide.json");
+        let mut course = study::sample("mandarin").unwrap();
+        let key = "Only after comparison";
+        for node in &mut course.graph.nodes {
+            node.probe_answer = Some(key.into());
+        }
+        store::save_json(path, &course).unwrap();
+        let original = std::fs::read(path).unwrap();
+        let before = placement(path).unwrap();
+        assert!(!before.to_string().contains(key));
+        assert!(!study::agenda(path).unwrap()["brief"]
+            .to_string()
+            .contains(key));
+        let check = json!({"action":"compare","node":"cups"});
+        let guide = change(path, &before, check.clone()).unwrap();
+        assert_eq!(guide["answer"], key);
+        assert_eq!(
+            guide["goals"][0],
+            course.graph.node("cups").unwrap().goals[0]
+        );
+        assert_eq!(std::fs::read(path).unwrap(), original);
+        assert_eq!(placement(path).unwrap(), before);
+        assert!(change(path, &before, json!({"action":"compare","node":"drinks"})).is_err());
+        change(
+            path,
+            &before,
+            json!({"action":"record","node":"cups","verdict":"fail"}),
+        )
+        .unwrap();
+        assert!(change(path, &before, check).is_err());
     }
 
     #[test]

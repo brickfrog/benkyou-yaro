@@ -50,6 +50,10 @@ pub struct Node {
     /// The question that proves this node. A node is defined by its probe,
     /// never by a noun. See DESIGN.md §1.
     pub probe: String,
+    /// Optional worked answer for a learner checking their own response.
+    /// Held back from the question and from the course authoring brief.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probe_answer: Option<String>,
     #[serde(default)]
     pub goals: Vec<String>,
     pub cost_minutes: u32,
@@ -744,6 +748,7 @@ mod tests {
             relevance,
             provenance: Provenance::Llm,
             gradable: true,
+            probe_answer: None,
             checkpoints: vec![],
         }
     }

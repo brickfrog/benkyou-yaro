@@ -10,7 +10,8 @@
       "id": "trace",
       "title": "Remember the earliest index",
       "kind": "concept",
-      "probe": "When scanning a list, what information belongs in the dictionary at the start of step j?",
+      "probe": "Scan `[4, 4, -1]` for a sum of 3. Just before reading index 2, what is in the dictionary? Which value do you look up, and when do you insert the current one?",
+      "probe_answer": "The dictionary is `{4: 0}`. Keep the earliest index for a repeated value. Look up `3 - (-1) = 4` and find the pair `(0, 2)`. Check for a match before inserting the current value so the indices stay distinct.",
       "goals": [
         "Keep the earliest index for each value.",
         "Find the complement, including for negative inputs.",
@@ -30,7 +31,8 @@
       "id": "find_pair",
       "title": "Find a pair",
       "kind": "skill",
-      "probe": "Find two distinct indices with a specified sum.",
+      "probe": "In `[3, 3, 4, 2, 5]`, find the pair of indices whose values sum to 7. Choose the earliest second index, then the earliest first index. Describe a one-pass solution.",
+      "probe_answer": "Return `(0, 2)`. Both 3s work with 4, so keep index 0. Scan left to right, looking up the complement among earlier indices. Stop at the first match.",
       "goals": [
         "Preserve the smallest valid indices without changing the input."
       ],
@@ -43,7 +45,8 @@
       "id": "explain",
       "title": "Defend the invariant",
       "kind": "skill",
-      "probe": "Explain why your scan cannot pair an element with itself.",
+      "probe": "Why should the scan return no pair for `[6]` with target 12? Explain the loop invariant and the average time and space costs.",
+      "probe_answer": "At step `j` only indices below `j` are stored. The first lookup sees an empty dictionary. With average constant-time dictionary operations, the scan takes `O(n)` time and up to `O(n)` extra space.",
       "goals": [
         "Explain correctness and average time and space."
       ],
@@ -56,7 +59,8 @@
       "id": "longest_gap",
       "title": "Transfer to repeated readings",
       "kind": "skill",
-      "probe": "Find the widest separation between matching readings.",
+      "probe": "What is the widest gap between equal readings in `[7, 2, 7, 5, 7]`? Explain which index you would store for each reading.",
+      "probe_answer": "The gap is `4 - 0 = 4`. Keep the first index of each value. Overwriting the first 7 at index 2 would halve the gap measured at index 4.",
       "goals": [
         "Identify which occurrence of a reading to retain."
       ],

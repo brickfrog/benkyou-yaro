@@ -469,7 +469,7 @@ fn probe_order(graph: &Graph, id: &str) -> Result<(Value, Value), String> {
             "A good probe can be answered wrongly by someone who half-knows the concept. \
              If every plausible answer is right, it discriminates nothing.",
             "Ask for a judgement or a construction, not a definition to recite.",
-            "One question. A probe with three parts grades three things and resolves none.",
+            "Ask one focused question. Update the optional probe_answer alongside it so a learner can check their own work.",
         ],
     });
     let submit = json!("edit the probe in the goal file, then: benkyou ask <goal> --node <id>");
@@ -493,6 +493,7 @@ mod tests {
             relevance: 1.0,
             provenance: Provenance::Llm,
             gradable: true,
+            probe_answer: None,
             checkpoints: vec![],
         }
     }
