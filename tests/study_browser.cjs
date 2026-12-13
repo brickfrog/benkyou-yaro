@@ -1,4 +1,4 @@
-// Optional headless end-to-end checks. Run against the built CLI with
+// Headless end-to-end checks. Run against the built CLI with
 // playwright-core on NODE_PATH. All learner data lives under one temp dir.
 "use strict";
 const { chromium } = require("playwright-core");
@@ -524,7 +524,8 @@ async function main() {
       executablePath: process.env.CHROMIUM || undefined,
     });
     const p = await browser.newPage({ viewport: { width: 1320, height: 860 } });
-    p.setDefaultTimeout(15000);
+    // A cold container can start multiple jobs to gate a new exercise.
+    p.setDefaultTimeout(process.env.BENKYOU_BROWSER_CODE === "1" ? 60000 : 15000);
     const errors = [],
       external = [];
     p.on("pageerror", (e) => {

@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   gate:
     name: Both isolating backends prove their contract
@@ -24,7 +27,7 @@ jobs:
         run: cargo fmt --check
 
       - name: Clippy has nothing to say, tests included
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: An ordinary run passes on a machine with nothing installed
         shell: bash
@@ -32,16 +35,16 @@ jobs:
           set -euo pipefail
           # No required mode here. This is the contributor's machine: the isolation suites
           # skip, and every other test still gives a verdict.
-          cargo test
+          cargo test --locked
 
       - name: The runner image is present, fetched the way a reader fetches it
-        run: cargo run --release -- runner --pull
+        run: cargo run --locked --release -- runner --pull
 
       - name: The container contract holds, with nothing skipped
         shell: bash
         run: |
           set -euo pipefail
-          BENKYOU_REQUIRE_CONTAINER=1 cargo test --test container_smoke -- --nocapture \
+          BENKYOU_REQUIRE_CONTAINER=1 cargo test --locked --test container_smoke -- --nocapture \
             2>&1 | tee container.log
           if grep -n skipping container.log; then
             echo "the container suite skipped a prerequisite it was required to have" >&2
@@ -68,9 +71,29 @@ jobs:
               # python3 is the network probe. Without it that test cannot prove absence.
               apt-get install -y -qq bubblewrap python3
               bwrap --version
-              cargo test --test run_smoke --test gate_e2e -- --nocapture
+              cargo test --locked --test run_smoke --test gate_e2e --test study_e2e -- --nocapture
             ' 2>&1 | tee sandbox.log
           if grep -n skipping sandbox.log; then
             echo "the sandbox suite skipped a prerequisite it was required to have" >&2
             exit 1
           fi
+
+  browser:
+    name: Study room and fixed queue in Chromium
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install the browser test tools outside the checkout
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ui" --no-save --ignore-scripts --no-fund --no-audit playwright-core@1.66.0
+          node "$RUNNER_TEMP/ui/node_modules/playwright-core/cli.js" install --with-deps --only-shell chromium
+      - name: Build the CLI and fetch its isolated runner
+        run: cargo run --locked -- runner --pull
+      - name: Complete all courses including real code submissions
+        env:
+          BENKYOU_BROWSER_CODE: '1'
+        run: NODE_PATH="$RUNNER_TEMP/ui/node_modules" node tests/study_browser.cjs

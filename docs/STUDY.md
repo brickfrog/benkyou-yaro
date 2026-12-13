@@ -297,10 +297,14 @@ A browser, Node and `playwright-core` are development-only dependencies.
 ```sh
 cargo build --locked
 tools_dir="$(mktemp -d)"
-npm install --prefix "$tools_dir" --no-save --ignore-scripts playwright-core
-NODE_PATH="$tools_dir/node_modules" CHROMIUM=/path/to/chromium \
+npm install --prefix "$tools_dir" --no-save --ignore-scripts playwright-core@1.66.0
+node "$tools_dir/node_modules/playwright-core/cli.js" install --only-shell chromium
+NODE_PATH="$tools_dir/node_modules" \
   BENKYOU_BROWSER_CODE=1 node tests/study_browser.cjs
 ```
 
-Omit `BENKYOU_BROWSER_CODE` to skip code execution. Use `BENKYOU_BIN` for a
+CI runs the full suite with its runner image pulled. Locally you can use
+bubblewrap or run `target/debug/benkyou runner --pull` first. Set `CHROMIUM`
+to use an existing browser instead of installing one. Omit
+`BENKYOU_BROWSER_CODE` to skip code execution. Use `BENKYOU_BIN` for a
 different binary and `BENKYOU_SCREENSHOTS` for an existing output directory.
