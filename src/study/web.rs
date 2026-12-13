@@ -19,6 +19,7 @@ const PAGE: &str = concat!(
     "<script>",
     include_str!("../../assets/study/app.js"),
     include_str!("../../assets/study/art.js"),
+    include_str!("../../assets/study/format.js"),
     include_str!("../../assets/study/library.js"),
     include_str!("../../assets/study/create.js"),
     include_str!("../../assets/study/session.js"),

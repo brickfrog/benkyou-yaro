@@ -953,3 +953,28 @@ fn helpful_topics_change_order_but_never_block_explicit_practice() {
         "q1"
     );
 }
+
+#[test]
+fn spelling_confirmation_is_durable_ungraded_and_available_only_once() {
+    let l = Learner::new();
+    l.pairs("Coffee in pinyin :: kāfēi\nCapital of Canada :: Ottawa");
+    let first = l.ok(&["next", "test"]);
+    let confirm = l.ok(&["next", "test", "--answer", "kafei"]);
+    assert_eq!(confirm["phase"], "question");
+    assert!(confirm["prompt"]["spelling_check"].is_string());
+    assert!(!confirm.to_string().contains("kāfēi"));
+    assert!(confirm["credit"].is_null());
+    assert_eq!(confirm["summary"], first["summary"]);
+    assert_eq!(l.ok(&["topics", "test"])["topics"][0]["attempts"], 0);
+    assert_eq!(l.ok(&["next", "test"]), confirm);
+    assert_eq!(
+        l.ok(&["next", "test", "--answer", "kāfēi"])["credit"]["score"],
+        1.
+    );
+    l.ok(&["next", "test", "--continue"]);
+    l.ok(&["next", "test", "--answer", "Ottwaa"]);
+    let wrong = l.ok(&["next", "test", "--answer", "Ottawae"]);
+    assert_eq!(wrong["credit"]["score"], 0.);
+    assert_eq!(wrong["summary"]["missed"], 1);
+    assert_eq!(wrong["prompt"]["answer_key"], "Ottawa");
+}

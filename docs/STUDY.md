@@ -21,6 +21,12 @@ It can offer one activity longer than the target. You can finish the current
 problem. An empty queue ends a session early. The timer pauses when the tab
 is hidden or you choose **Pause**. The terminal uses estimates.
 
+For alphabetic recall, a single spelling slip or a missing accent may
+trigger one confirmation before grading. The key remains hidden. Correct
+the text or submit it again to record the miss. The CLI stays on the same
+question with `prompt.spelling_check`. Capitalization-sensitive items,
+numbers, hinted attempts and short symbols use strict grading.
+
 Type your answer before checking. A hint marks that attempt as assisted.
 **Show answer** records a miss. **Skip** moves on without a grade. For a spoken
 answer, a drawing, a proof or another open task, do the work and write a brief
@@ -167,7 +173,10 @@ Here is a small `rhythm.json` you can study with
 
 Every activity needs a unique `id`, an existing `node`, a `kind` and a
 `prompt`. Optional fields are `seconds` (1–86400), `hint`, `explanation` and
-`source`. Display text is plain text. Reserve `@probe:` and `@bank:` for the
+`source`. Prompts, lessons and feedback support single backticks around
+inline code, triple-backtick fences on their own lines, and simple math such
+as `$x^{12}$`, `$H_2O$` or `\(2 \times 10^3\)`. The browser builds local text
+elements. HTML remains literal. Reserve `@probe:` and `@bank:` for the
 engine. Reuse an id for wording corrections. Give a different test a new id
 to keep its review history distinct.
 

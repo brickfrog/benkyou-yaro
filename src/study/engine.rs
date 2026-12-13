@@ -410,7 +410,16 @@ impl Context<'_> {
                     None
                 } else {
                     let correct = item.check(&turn.draft)?;
-                    Some(mark(if correct { 1. } else { 0. }, Source::Checked))
+                    if !correct
+                        && !turn.spelling_check
+                        && !turn.hint_used
+                        && item.check_spelling(&turn.draft)
+                    {
+                        turn.spelling_check = true;
+                        None
+                    } else {
+                        Some(mark(if correct { 1. } else { 0. }, Source::Checked))
+                    }
                 }
             }
             Action::Reveal if question && !lesson && !code => {
@@ -637,6 +646,11 @@ fn view(
             json!({"completed":progress::completed(node,f),"total":node.checkpoints.len()});
     }
     prompt["reason"] = json!(turn.reason);
+    if turn.phase == Phase::Question && turn.spelling_check {
+        prompt["spelling_check"] = json!(
+            "Check your spelling and accents. You can edit once before this answer is graded."
+        );
+    }
     prompt["diagnostic"] = json!(diagnostic(course, item));
     if turn.hint_used {
         prompt["hint"] = json!(item.hint);

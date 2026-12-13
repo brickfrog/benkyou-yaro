@@ -183,7 +183,7 @@ function renderCode(s) {
     "article",
     { class: "paper problem" },
     promptHeader(s),
-    para("pre", p.code.instructions),
+    para("pre", ...richText(p.code.instructions)),
     s.phase === "question" ? div("support-line", hintBlock(p), skip()) : feedback(s),
     h(
       "details",

@@ -513,6 +513,48 @@ async function fixedQueue(browser) {
   }
 }
 
+async function formatting(p) {
+  const course = cli("schema", "--study", "--sample", "mandarin");
+  course.goal.target = "Safe text";
+  course.nodes = [course.nodes[0]];
+  course.edges = [];
+  course.items = course.items.slice(0, 3);
+  course.items[0].body = "Use `<img src=x>` and $x^{12}$ in $H_2O$.\n\n```js\n<script>alert(1)</script>\n\n  indented\n```";
+  course.items[1].prompt = "Recall `coffee` <img src=x>";
+  course.items[1].answers = ["kāfēi"];
+  const input = path.join(base, "rich.json");
+  fs.writeFileSync(input, JSON.stringify(course));
+  cli("init", "rich", "--from", input);
+  await p.reload();
+  await p.setViewportSize({ width: 320, height: 740 });
+  await press(p, "new", "Start Safe text");
+  assert.equal(await p.locator(".lesson-body img, .lesson-body script").count(), 0);
+  assert.equal(await p.textContent(".lesson-body sup"), "12");
+  assert.equal(await p.textContent(".lesson-body sub"), "2");
+  assert.equal(await p.textContent(".lesson-body .inline-code"), "<img src=x>");
+  assert.equal(await p.textContent(".lesson-body .code-block"), "<script>alert(1)</script>\n\n  indented");
+  await ensureFits(p);
+  await screenshot(p, "format");
+  await press(p, "continue", "Continue");
+  assert.equal(await p.textContent(".prompt code"), "coffee");
+  await p.fill("#answer", "kafei");
+  const warned = await press(p, "answer", "Check answer");
+  assert(warned.prompt.spelling_check && !warned.credit);
+  await p.reload();
+  await ready(p, ".spelling");
+  assert.equal(await p.inputValue("#answer"), "kafei");
+  assert(!(await p.innerText("#app")).includes("kāfēi"));
+  await p.fill("#answer", "kāfēi");
+  const result = await press(p, "answer", "Check answer");
+  assert.equal(result.credit.score, 1);
+  assert.equal(result.credit.demonstrated, false);
+  await click(p, "Finish");
+  await press(p, "finish", "Finish session");
+  await click(p, "All sets");
+  await ready(p, ".goal-row");
+  console.log("PASS safe code and math formatting, one spelling check, checkpoints");
+}
+
 async function main() {
   const server = spawn(bin, ["study", "--no-open"], { env });
   let browser;
@@ -552,6 +594,7 @@ async function main() {
       await sample(p, "algorithms");
       await externalEditor(p);
     }
+    await formatting(p);
     await click(p, "Close study room");
     await p.locator("dialog").getByRole("button", { name: "Close study room", exact: true }).click();
     await ready(p, ".closed");

@@ -6,6 +6,7 @@ mod engine;
 mod material;
 mod planner;
 mod samples;
+mod spelling;
 pub mod web;
 
 pub use author::{check_repair, export, Addition};
@@ -176,6 +177,8 @@ impl Session {
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Turn {
+    #[serde(default)]
+    spelling_check: bool,
     #[serde(default)]
     revisions: usize,
     id: String,

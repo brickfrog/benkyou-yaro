@@ -215,6 +215,20 @@ impl Item {
         }
     }
 
+    pub(super) fn check_spelling(&self, raw: &str) -> bool {
+        let Format::Recall {
+            answers,
+            case_sensitive: false,
+        } = &self.format
+        else {
+            return false;
+        };
+        let got = normalize(raw, false);
+        answers
+            .iter()
+            .any(|a| super::spelling::close(&got, &normalize(a, false)))
+    }
+
     /// An invalid input is different from an incorrect answer. Allow the
     /// learner to fix formatting before recording evidence.
     pub(super) fn check(&self, raw: &str) -> Result<bool, String> {

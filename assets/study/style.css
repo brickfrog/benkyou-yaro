@@ -548,3 +548,16 @@ dialog input:not([type=radio]),dialog textarea,dialog select { margin: 6px 0; fo
   .topic-entry { flex-direction: column; align-items: stretch; gap: 6px; }
   .topic-action { flex-direction: row; justify-content: space-between; align-items: center; }
 }
+
+/* Authored material */
+.inline-code, .code-block { font-family: var(--mono); letter-spacing: 0; font-weight: 500; }
+.inline-code { border-radius: 4px; color: #374a42; background: #efefe6; font-size: .92em; padding: .06em .25em; overflow-wrap: anywhere; }
+.code-block {
+  display: block; max-width: 100%; margin: 12px 0; border-radius: 9px;
+  padding: 15px 18px; background: #1f342e; color: #f3f5e9; white-space: pre;
+  overflow-x: auto; font-size: .95rem; line-height: 1.65; text-wrap: nowrap;
+}
+.lesson-body .code-block { margin: 0; }
+.formula { font-family: var(--serif); letter-spacing: 0; font-variant-numeric: lining-nums; }
+.formula sup, .formula sub { font-size: .73em; line-height: 0; }
+.spelling { color: #865223; font-weight: 600; }

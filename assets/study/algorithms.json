@@ -101,7 +101,7 @@
       "node": "trace",
       "kind": "lesson",
       "prompt": "Decide what the dictionary remembers",
-      "body": "Suppose the first three readings are [8, 4, 8]. Build a dictionary from each number to its earliest index. Indexing starts at 0.\n\nAfter 8     {8: 0}\nAfter 4     {8: 0, 4: 1}\nAfter 8     {8: 0, 4: 1}\n\nWhen 8 appears again, the earlier index is still the useful one. In Python, first.setdefault(value, index) inserts an entry only if its key is absent.",
+      "body": "Suppose the first three readings are [8, 4, 8]. Build a dictionary from each number to its earliest index. Indexing starts at 0.\n\n```text\nAfter 8     {8: 0}\nAfter 4     {8: 0, 4: 1}\nAfter 8     {8: 0, 4: 1}\n```\n\nWhen 8 appears again, the earlier index is still the useful one. In Python, `first.setdefault(value, index)` inserts an entry only if its key is absent.",
       "seconds": 60
     },
     {
@@ -116,7 +116,7 @@
         "{6: 1, 2: 2, 3: 4}"
       ],
       "answer": "{6: 0, 2: 1, 3: 3}",
-      "explanation": "The first 6 was at index 0. Writing first[value] = j on every step loses that earliest index."
+      "explanation": "The first 6 was at index 0. Writing `first[value] = j` on every step loses that earliest index."
     },
     {
       "id": "complement",

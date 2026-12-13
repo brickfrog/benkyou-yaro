@@ -92,7 +92,7 @@ function starButton(s) {
 }
 function hintBlock(p) {
   if (p.hint)
-    return div("callout hint", icon("hint"), div("", h("strong", {}, "Hint"), para("pre", p.hint)));
+    return div("callout hint", icon("hint"), div("", h("strong", {}, "Hint"), para("pre", ...richText(p.hint))));
   if (!state.session.actions.includes("hint")) return null;
   const b = button("link hint-link", "Show hint", () => act("hint"), icon("hint", 17), "Show hint");
   b.title = "Records a supported attempt. Try again independently later.";
@@ -108,15 +108,11 @@ function promptHeader(s) {
       starButton(s)
     ),
     p.title !== p.prompt && text("eyebrow subject", p.title),
-    h("h1", { class: "prompt", dir: "auto" }, p.prompt)
+    h("h1", { class: "prompt", dir: "auto" }, ...richText(p.prompt))
   );
 }
 function lesson(s) {
-  const p = s.prompt;
-  return div(
-    "lesson-body",
-    ...p.body.split(/\n\s*\n/).map((line) => para("pre" + (line.includes("\n") ? " passage" : ""), line))
-  );
+  return div("lesson-body", ...richText(s.prompt.body, true));
 }
 function choices(p, draft) {
   const list = h("fieldset", { class: "choices", "aria-label": "Choose one answer" });
@@ -232,6 +228,7 @@ function answerField(s) {
     element: div(
       "answer-area",
       div("answer-wrap", a, p.unit && text("unit", p.unit)),
+      p.spelling_check && h("p", { class: "small spelling", role: "status" }, p.spelling_check),
       p.case_sensitive && para("small muted", "Capitalization matters.")
     ),
     value: () => a.value,
@@ -290,14 +287,14 @@ function model(p) {
   if (p.rubric)
     rows.push(
       h("strong", {}, "Check your response"),
-      h("ul", { class: "rubric" }, ...p.rubric.map((r) => h("li", {}, r)))
+      h("ul", { class: "rubric" }, ...p.rubric.map((r) => h("li", {}, ...richText(r))))
     );
   if (p.answer_key)
     rows.push(
       text("eyebrow", p.rubric ? "Model response" : "Answer"),
       para("pre model-answer", p.answer_key)
     );
-  if (p.explanation) rows.push(para("pre explanation", p.explanation));
+  if (p.explanation) rows.push(para("pre explanation", ...richText(p.explanation)));
   return div("model", ...rows);
 }
 function given(s) {

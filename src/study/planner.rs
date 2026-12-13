@@ -339,6 +339,7 @@ pub(super) fn select(
         "caught_up"
     })?;
     Ok(Turn {
+        spelling_check: false,
         revisions: 0,
         id: item.id.clone(),
         fingerprint: item.fingerprint(),
