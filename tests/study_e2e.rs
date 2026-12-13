@@ -979,6 +979,55 @@ fn only_proven_objectives_relax_a_partial_prerequisite() {
 }
 
 #[test]
+fn the_tutor_plan_finds_fresh_questions_and_ignores_removed_review_dates() {
+    let l = Learner::new();
+    l.pairs("茶 :: tea");
+    l.ok(&["next", "test"]);
+    l.ok(&["next", "test", "--answer", "tea"]);
+    l.ok(&["next", "test", "--continue"]);
+    assert_eq!(l.ok(&["session", "test"])["session"], json!([]));
+    let file = l.root().join("fresh.json");
+    fs::write(
+        &file,
+        r#"[{"id":"another","node":"q1","prompt":"tea","kind":"recall","answers":["茶"]}]"#,
+    )
+    .unwrap();
+    l.ok(&["add", "test", "--from", file.to_str().unwrap()]);
+    assert_eq!(
+        l.ok(&["session", "test", "--size", "2"])["session"],
+        json!(["q1", "q1"])
+    );
+    assert_eq!(
+        l.ok(&["order", "test", "--kind", "study"])["node"]["id"],
+        "q1"
+    );
+    assert_eq!(l.ok(&["next", "test", "--new"])["prompt"]["id"], "another");
+    l.ok(&["next", "test", "--answer", "茶"]);
+    l.ok(&["next", "test", "--continue"]);
+    let goal = l.goal("test");
+    let path = benkyou::store::fluency_path(&goal);
+    let mut f = benkyou::store::load_fluencies(&path).unwrap();
+    f.get_mut("q1").unwrap().history[0].scheduled = Some(1);
+    benkyou::store::save_fluencies(&path, &f).unwrap();
+    assert_eq!(l.ok(&["session", "test"])["focus"], "q1");
+    let mut material = l.ok(&["export", "test"]);
+    material["items"].as_array_mut().unwrap().remove(0);
+    fs::write(goal, material.to_string()).unwrap();
+    assert_eq!(l.ok(&["session", "test"])["practisable"], json!([]));
+    assert_eq!(l.ok(&["overview", "test"])["inventory"]["due"], 0);
+    let listing = l.ok(&["goals"]);
+    assert_eq!(listing["goals"][0]["inventory"]["due"], 0);
+    assert_eq!(listing["goals"][0]["due"], 1);
+    assert!(l
+        .error(&["order", "test", "--kind", "study"])
+        .contains("--node"));
+    assert_eq!(
+        l.ok(&["order", "test", "--kind", "study", "--node", "q1"])["node"]["id"],
+        "q1"
+    );
+}
+
+#[test]
 fn helpful_topics_change_order_but_never_block_explicit_practice() {
     let l = Learner::new();
     l.pairs("Advanced :: 2\nBasic :: 1");

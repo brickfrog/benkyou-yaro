@@ -6,6 +6,7 @@ use crate::sched::{self, Fluencies, SchedConfig};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 #[derive(Default, Serialize)]
 pub(super) struct Inventory {
@@ -102,6 +103,64 @@ enum Timing {
     Later(i64),
     Transfer,
     Anki,
+}
+
+/// Read-only input for session and order. Each topic appears once in
+/// priority order. Tutors can repeat the rotation to fill a requested size.
+pub struct ConceptPlan {
+    pub course: Course,
+    pub fluencies: Fluencies,
+    pub rotation: Vec<String>,
+}
+
+impl ConceptPlan {
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let _lock = crate::store::lock(path)?;
+        // Use only authored activities. A graph with no items keeps its
+        // original concept intervals without consulting the exercise bank.
+        let course: Course = serde_json::from_value(super::author::read_json(path)?)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let fluencies = crate::store::load_fluencies(&crate::store::fluency_path(path))?;
+        let book = if course.items.is_empty() {
+            Notebook::default()
+        } else {
+            course.validate()?;
+            super::engine::log(path)?.notebook
+        };
+        let rotation = concept_rotation(&course, &fluencies, &book, crate::store::today());
+        Ok(Self {
+            course,
+            fluencies,
+            rotation,
+        })
+    }
+}
+
+fn concept_rotation(course: &Course, f: &Fluencies, book: &Notebook, today: i64) -> Vec<String> {
+    let catalog = Catalog::new(course, f, book, today);
+    let mut queues = BTreeMap::new();
+    for item in &course.items {
+        // A lesson on its own still uses the graph's performance schedule.
+        if matches!(item.format, Format::Lesson { .. }) {
+            continue;
+        }
+        let queue = queues.entry(item.node.as_str()).or_insert(None);
+        let reason = match catalog.timing(item) {
+            Timing::Due(days) => sched::Reason::DueForCheck(days),
+            Timing::Transfer => sched::Reason::DueForCheck(0),
+            Timing::New => sched::Reason::NewMaterial,
+            Timing::Blocked | Timing::Read | Timing::Later(_) | Timing::Anki => continue,
+        };
+        *queue = Some(queue.map_or(reason, |old| reason.min(old)));
+    }
+    sched::ranked(
+        &course.graph,
+        f,
+        today,
+        &SchedConfig::default(),
+        &catalog.access,
+        &queues,
+    )
 }
 
 struct Catalog<'a> {

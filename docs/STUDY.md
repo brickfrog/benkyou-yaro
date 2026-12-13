@@ -158,6 +158,15 @@ the current `phase`, available `actions` and `revision`. Use `--revision TOKEN` 
 the response you saw when multiple tabs or tools may be writing. A stale request
 fails before grading or applying edits.
 
+For a tutor planning a fixed number of turns, `benkyou session GOAL` lists
+topics in rotation. It can repeat a topic to fill the requested size.
+Automatic `order` selection uses the same rotation. Both respect the study
+room's locks, local due dates and new questions on a familiar topic. The
+live `next` and `study` planners also choose specific activities, space out
+retries and stop when the time or activity limit is reached. In `goals` use
+`inventory` for the live queue. Top-level practice totals include earlier
+versions of the course.
+
 ```sh
 printf 'Capital of Kenya :: Nairobi\nCapital of Peru :: Lima\n' > places.txt
 benkyou init places --pairs places.txt

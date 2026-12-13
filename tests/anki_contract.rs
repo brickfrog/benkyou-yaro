@@ -650,6 +650,21 @@ fn anki_snapshot_controls_only_matching_reviews_after_local_success() {
     let report = study::agenda(&file).unwrap();
     assert_eq!(report["anki"]["delegated"], 3);
     assert!(!report["brief"].to_string().contains("Benkyou::Test"));
+    // The tutor rotation follows the same ownership as the live queue,
+    // even after every saved local date passes.
+    let fpath = store::fluency_path(&file);
+    let original = store::load_fluencies(&fpath).unwrap();
+    let mut overdue = original.clone();
+    for topic in overdue.values_mut() {
+        topic.history[0].scheduled = Some(1);
+    }
+    store::save_fluencies(&fpath, &overdue).unwrap();
+    assert_eq!(
+        study::ConceptPlan::load(&file).unwrap().rotation,
+        ["q3", "q4", "q6"]
+    );
+    assert_eq!(study::overview(&file).unwrap()["inventory"]["due"], 3);
+    store::save_fluencies(&fpath, &original).unwrap();
     let before = std::fs::read(study::log_path(&file)).unwrap();
     assert!(fake(study::CardSync::Pull, true).is_err());
     assert_eq!(std::fs::read(study::log_path(&file)).unwrap(), before);

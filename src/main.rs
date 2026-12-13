@@ -67,8 +67,8 @@ USAGE
 
   benkyou goals
       List stored goals and how far into each one you are, by assessment and by
-      practice. Creates the goals directory if absent, so this is also the way to
-      find out where to write a new graph.
+      practice. Use inventory for available study activities. The top-level
+      counts include historical practice. Creates the goals directory if absent.
 
   benkyou schema
       Print a complete, valid goal file — every field a graph needs, with one edge
@@ -574,6 +574,19 @@ fn run(args: &[String]) -> Result<String, String> {
                                     .filter(|x| sched::is_due(x, today, &cfg))
                                     .count()
                                     .into();
+                                // Preserve the historical counters above. The
+                                // live queue also knows about archived questions,
+                                // prerequisite locks and delegated reviews.
+                                match benkyou::study::overview(&path) {
+                                    Ok(mut overview) => {
+                                        for key in
+                                            ["inventory", "archived", "deadline", "in_progress"]
+                                        {
+                                            entry[key] = overview[key].take();
+                                        }
+                                    }
+                                    Err(e) => entry["study_unavailable"] = e.into(),
+                                }
                             }
                             Err(e) => entry["fluency_unreadable"] = e.into(),
                         }
@@ -841,18 +854,18 @@ fn run(args: &[String]) -> Result<String, String> {
 
         "session" => {
             let path = need_goal(0)?;
-            let graph = store::load_graph(&path)?;
-            let fpath = store::fluency_path(&path);
-            let fluencies = store::load_fluencies(&fpath)?;
-            let mut cfg = SchedConfig::default();
-            if let Some(n) = flag(args, "--size").and_then(|v| v.parse::<usize>().ok()) {
-                cfg.session_size = n;
-            }
-            let today = store::today();
+            let plan = benkyou::study::ConceptPlan::load(&path)?;
+            let size = match flag(args, "--size") {
+                None => SchedConfig::default().session_size,
+                Some(s) => s
+                    .parse::<usize>()
+                    .map_err(|_| "session: --size expects a whole number")?,
+            };
+            let mut practisable = plan.rotation.clone();
+            practisable.sort();
+            let session: Vec<_> = plan.rotation.iter().cycle().take(size).collect();
             json(&serde_json::json!({
-                "session": sched::compose_session(&graph, &fluencies, today, &cfg),
-                "focus": sched::focus(&graph, &fluencies, today, &cfg),
-                "practisable": sched::practisable(&graph, &fluencies, today, &cfg),
+                "session": session, "focus":plan.rotation.first(), "practisable":practisable,
             }))
         }
 
@@ -901,72 +914,38 @@ fn run(args: &[String]) -> Result<String, String> {
                     .map_err(|_| format!("order: --count wants a number, got `{c}`"))?,
                 None => 4,
             };
-            let graph = store::load_graph(&path)?;
-
-            // The node the tool picks is the whole point: the agent cannot see the
-            // schedule, and the design's generation focus is the weakest unlocked
-            // concept still below target.
+            let plan = benkyou::study::ConceptPlan::load(&path)?;
+            let graph = &plan.course.graph;
             let node = match flag(args, "--node") {
                 Some(n) => n,
-                None => match kind {
-                    OrderKind::Probe => order::probes_needing_rewrite(&graph)
-                        .into_iter()
-                        .next()
-                        .ok_or_else(|| {
-                            "order: no probe has been skipped, so none needs rewriting".to_string()
-                        })?,
-                    _ => {
-                        let fluencies = store::load_fluencies(&store::fluency_path(&path))?;
-                        let cfg = SchedConfig::default();
-                        let want_runnable = kind == OrderKind::Exercise;
-                        let today = store::today();
-                        let chosen = sched::focus_where(&graph, &fluencies, today, &cfg, |n| {
-                            // Both halves, or the scheduler hands back a node the very
-                            // next step refuses: `kind` must be able to carry an
-                            // exercise, and the author must not have declared that
-                            // nothing can grade it.
-                            !want_runnable || (order::is_practicable_kind(n.kind) && n.gradable)
-                        });
-                        match chosen {
-                            Some(n) => n,
-                            None => {
-                                // Distinguish "nothing left to work on" from "the only
-                                // thing left is hand-scored". Both used to print the
-                                // former, which reads as "you are finished" at exactly
-                                // the moment a ramp ends on the performance you still
-                                // owe — and is simply false, since `session` still has a
-                                // focus. Re-run the search without the gradability half
-                                // and name what it finds.
-                                let ungradable = want_runnable
-                                    .then(|| {
-                                        sched::focus_where(&graph, &fluencies, today, &cfg, |n| {
-                                            order::is_practicable_kind(n.kind) && !n.gradable
-                                        })
-                                    })
-                                    .flatten();
-                                return Err(match ungradable {
-                                    Some(n) => format!(
-                                        "order: `{n}` is the weakest thing left and it is \
-                                         marked not machine-gradable, so there is no \
-                                         exercise to order. Score the performance with \
-                                         `benkyou practice <goal> {n} <score>`, or write \
-                                         cards for what sits under it with `--kind cards`."
-                                    ),
-                                    None => match sched::focus(&graph,&fluencies,today,&cfg) {
-                                        Some(id) => format!("order: study the knowledge prerequisite `{id}` with `benkyou next <goal>` or `benkyou order <goal> --kind study --node {id}` first"),
-                                        None => "order: no unlocked topic needs practice. Pass --node to request a new variant.".to_string(),
-                                    },
-                                });
-                            }
-                        }
+                None if kind == OrderKind::Probe => order::probes_needing_rewrite(graph)
+                    .into_iter()
+                    .next()
+                    .ok_or("order: no probe has been skipped, so none needs rewriting")?,
+                None => {
+                    let exercise = kind == OrderKind::Exercise;
+                    let available = || plan.rotation.iter().filter_map(|id| graph.node(id));
+                    let chosen = available()
+                        .find(|n| !exercise || (order::is_practicable_kind(n.kind) && n.gradable));
+                    if let Some(n) = chosen {
+                        n.id.clone()
+                    } else if let Some(n) = available().find(|n| order::is_practicable_kind(n.kind))
+                    {
+                        return Err(format!(
+                            "order: `{}` needs a human assessment. Score the performance with \
+                             `benkyou practice <goal> {} <score>` or write cards for its prerequisites.",
+                            n.id, n.id
+                        ));
+                    } else if let Some(id) = plan.rotation.first() {
+                        return Err(format!("order: study the knowledge prerequisite `{id}` with `benkyou next <goal>` or `benkyou order <goal> --kind study --node {id}` first"));
+                    } else {
+                        return Err("order: no unlocked topic needs practice. Pass --node to request a new variant.".into());
                     }
-                },
+                }
             };
-            let f = store::load_fluencies(&store::fluency_path(&path))?;
-            let mut output = order::with_progress(&graph, &f, kind, &node, count)?;
+            let mut output = order::with_progress(graph, &plan.fluencies, kind, &node, count)?;
             if matches!(kind, OrderKind::Study | OrderKind::Exercise) {
-                let course = benkyou::study::export(&path)?;
-                order::add_material(&mut output, &course, &node);
+                order::add_material(&mut output, &plan.course, &node);
             }
             json(&output)
         }

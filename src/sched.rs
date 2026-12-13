@@ -197,6 +197,8 @@ pub enum Reason {
     /// overdue, so the raw value already sorts the most overdue first — wrapping it
     /// in `Reverse` would put the concept you neglected longest at the back.
     DueForCheck(i64),
+    /// Familiar topic with an unattempted activity in this course.
+    NewMaterial,
 }
 
 /// Why this concept is worth practising now, or `None` if it is settled.
@@ -227,35 +229,51 @@ pub fn practisable(
     now_days: i64,
     cfg: &SchedConfig,
 ) -> Vec<NodeId> {
-    let crate::progress::Access { ready, missing, .. } =
-        crate::progress::access(graph, fluencies, cfg);
-    let mut result: Vec<_> = graph
-        .nodes
-        .iter()
-        .filter(|node| !missing.contains_key(&node.id))
-        .filter(|node| {
-            let f = fluencies.get(&node.id);
-            match f {
-                Some(f) if f.attempts > 0 => {
-                    !ready.contains(&node.id) || reason(f, now_days, cfg).is_some()
-                }
-                _ => !ready.contains(&node.id),
-            }
-        })
-        .map(|node| node.id.clone())
-        .collect();
-    result.sort();
-    result.dedup();
-    result
+    let mut ids = rotation(graph, fluencies, now_days, cfg);
+    ids.sort();
+    ids
 }
 
-/// The order a session works through concepts: by [`Reason`], then node id.
-fn urgency(fluencies: &Fluencies, node: &str, now_days: i64, cfg: &SchedConfig) -> Option<Reason> {
-    reason(
-        fluencies.get(node).unwrap_or(&Fluency::default()),
-        now_days,
-        cfg,
-    )
+fn rotation(graph: &Graph, f: &Fluencies, today: i64, cfg: &SchedConfig) -> Vec<NodeId> {
+    let access = crate::progress::access(graph, f, cfg);
+    ranked(graph, f, today, cfg, &access, &BTreeMap::new())
+}
+
+/// A topic needs initial proof regardless of its queue. After that, authored
+/// activities supply the next reason to return. Some(None) means every
+/// activity on this topic is currently settled, retired or delegated.
+pub(crate) fn ranked(
+    graph: &Graph,
+    fluencies: &Fluencies,
+    today: i64,
+    cfg: &SchedConfig,
+    access: &crate::progress::Access,
+    queues: &BTreeMap<&str, Option<Reason>>,
+) -> Vec<NodeId> {
+    let mut order = BTreeSet::new();
+    for node in &graph.nodes {
+        let id = &node.id;
+        if access.missing.contains_key(id) {
+            continue;
+        }
+        let f = fluencies.get(id);
+        let why = if !access.ready.contains(id) {
+            // A course can gain checkpoints after a learner's last attempt.
+            // Enough historical mastery alone cannot bypass the new checks.
+            Some(
+                reason(f.unwrap_or(&Fluency::default()), today, cfg).unwrap_or(Reason::Unproven(0)),
+            )
+        } else if let Some(queue) = queues.get(id.as_str()) {
+            *queue
+        } else {
+            f.filter(|f| f.attempts > 0)
+                .and_then(|f| reason(f, today, cfg))
+        };
+        if let Some(why) = why {
+            order.insert((why, access.deferred.contains(id), id));
+        }
+    }
+    order.into_iter().map(|(_, _, id)| id.clone()).collect()
 }
 
 /// The most urgent practisable concept: what new practice material should be
@@ -282,16 +300,9 @@ pub fn focus_where(
     cfg: &SchedConfig,
     keep: impl Fn(&Node) -> bool,
 ) -> Option<NodeId> {
-    let deferred = crate::progress::access(graph, fluencies, cfg).deferred;
-    practisable(graph, fluencies, now_days, cfg)
+    rotation(graph, fluencies, now_days, cfg)
         .into_iter()
-        .filter(|id| graph.node(id).is_some_and(&keep))
-        .min_by(|a, b| {
-            urgency(fluencies, a, now_days, cfg)
-                .cmp(&urgency(fluencies, b, now_days, cfg))
-                .then_with(|| deferred.contains(a).cmp(&deferred.contains(b)))
-                .then_with(|| a.cmp(b))
-        })
+        .find(|id| graph.node(id).is_some_and(&keep))
 }
 
 /// Compose one session, interleaved across concepts.
@@ -322,19 +333,7 @@ pub fn compose_session(
         return Vec::new();
     }
 
-    let deferred = crate::progress::access(graph, fluencies, cfg).deferred;
-    let mut rotation = practisable(graph, fluencies, now_days, cfg);
-    rotation.sort_by(|a, b| {
-        urgency(fluencies, a, now_days, cfg)
-            .cmp(&urgency(fluencies, b, now_days, cfg))
-            .then_with(|| deferred.contains(a).cmp(&deferred.contains(b)))
-            .then_with(|| a.cmp(b))
-    });
-    if rotation.is_empty() {
-        return Vec::new();
-    }
-
-    rotation
+    rotation(graph, fluencies, now_days, cfg)
         .into_iter()
         .cycle()
         .take(cfg.session_size)

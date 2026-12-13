@@ -52,7 +52,8 @@ impl Drill {
             if times.len() % 2 == 1 {
                 times[middle]
             } else {
-                (times[middle - 1] + times[middle]).div_ceil(2)
+                let smaller = times[middle - 1];
+                smaller + (times[middle] - smaller).div_ceil(2)
             }
         });
         self.fluent = self.samples == WINDOW

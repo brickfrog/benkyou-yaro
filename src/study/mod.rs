@@ -26,6 +26,7 @@ pub use engine::{act, check_focus, notebook, overview, topics};
 pub use import::TextFormat;
 pub use material::{valid_name, Course, Format, Item};
 pub use placement::placement;
+pub use planner::ConceptPlan;
 pub use samples::{sample, samples};
 
 use crate::progress::{Credit, Source};
