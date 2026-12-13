@@ -129,7 +129,7 @@ function goalRow(g) {
     div(
       "goal-title",
       title(3, g.target),
-      text("muted small", progress, " · ", plural(inv.activities, "activity", "activities"))
+      text("muted small", progress, " · ", plural(inv.activities, "activity", "activities"), g.deadline && " · Target " + g.deadline)
     ),
     div(
       "goal-meter",
@@ -166,6 +166,7 @@ function manage(g) {
           " · " +
           plural(g.sessions, "session")
       ),
+      button("secondary", "Course health", () => { d.close(); return showAgenda(g.key); }, icon("book"), "Course health"),
       !g.in_progress && g.placement && button("secondary", "Placement check", () => {
         d.close();
         return openPlacement(g.key);
@@ -399,6 +400,7 @@ async function showTopics(key) {
       button("primary", data.in_progress ? "Resume session" : "Study whole set", () =>
         enter(key, data.in_progress ? "open" : "new")
       ),
+      button("secondary", "Course health", () => showAgenda(key)),
       text("eyebrow", "Recent sessions"),
       recent.length ? recent : para("muted small", "Your first recap will appear here.")
     );
@@ -412,11 +414,12 @@ async function showTopics(key) {
 }
 function renderLibrary() {
   state.page = "library";
+  const due = (g) => g.deadline_day != null && g.inventory?.demonstrated < g.inventory?.topics ? g.deadline_day : Infinity;
   const lib = state.library,
     archived = lib.goals.filter((g) => g.archived),
     goals = lib.goals.filter((g) => !g.archived).sort(
       (a, b) =>
-        Number(!!b.in_progress) - Number(!!a.in_progress) || (b.last?.day || 0) - (a.last?.day || 0)
+        Number(!!b.in_progress) - Number(!!a.in_progress) || due(a) - due(b) || (b.last?.day || 0) - (a.last?.day || 0)
     );
   const total = goals.reduce((n, g) => n + (g.inventory?.due || 0), 0);
   const intro = goals.length

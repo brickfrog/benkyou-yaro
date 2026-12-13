@@ -21,6 +21,7 @@ const PAGE: &str = concat!(
     include_str!("../../assets/study/art.js"),
     include_str!("../../assets/study/format.js"),
     include_str!("../../assets/study/library.js"),
+    include_str!("../../assets/study/agenda.js"),
     include_str!("../../assets/study/manage.js"),
     include_str!("../../assets/study/placement.js"),
     include_str!("../../assets/study/create.js"),
@@ -158,6 +159,7 @@ impl App {
             ("GET", "/api/library") => self.library(),
             ("GET", "/api/exercises") => super::coding::catalog(),
             ("GET", "/api/notes") => notebook(&key()?),
+            ("GET", "/api/agenda") => super::agenda(&key()?),
             ("GET", "/api/placement") => super::placement(&key()?),
             ("POST", "/api/placement") => super::placement::interview(
                 &key()?,

@@ -674,6 +674,50 @@ async function placement(p) {
   console.log("PASS placement, prior, saved probe, frontier, skill gate, customized start");
 }
 
+async function agenda(p) {
+  const course = cli("schema", "--study", "--sample", "algorithms");
+  course.goal.target = "Practice plan";
+  course.goal.deadline = "2032-02-29";
+  const file = path.join(base, "agenda.json");
+  fs.writeFileSync(file, JSON.stringify(course));
+  cli("init", "plan", "--from", file);
+  cli("seed", "plan", "--known", "trace");
+  cli("record", "plan", "trace", "fail");
+  cli("record", "plan", "explain", "skip");
+  cli("next", "plan");
+  cli("next", "plan", "--note", "Private note should stay local.");
+  cli("next", "plan", "--finish");
+  await p.reload();
+  await click(p, "Manage Practice plan");
+  await click(p, "Course health");
+  await ready(p, ".agenda");
+  assert((await p.innerText(".agenda")).includes("2032-02-29"));
+  assert((await p.innerText(".stat >> nth=0")).includes("100%"));
+  assert.deepEqual(cli("agenda", "plan").probes_needing_rewrite, ["explain"]);
+  await p.setViewportSize({ width: 1260, height: 850 });
+  await screenshot(p, "health");
+  await p.setViewportSize({ width: 320, height: 720 });
+  await ensureFits(p);
+  await p.getByText("Replace unclear probes (1)", {exact:true}).click();
+  await ensureFits(p);
+  const download = p.waitForEvent("download");
+  await click(p, "Download course brief");
+  const shared = fs.readFileSync(await (await download).path(), "utf8");
+  assert(!shared.includes("Private note"));
+  assert(!shared.includes("submission"));
+  assert.deepEqual(JSON.parse(shared), cli("agenda", "plan").brief);
+  await click(p, "Topics & progress");
+  await ready(p, ".topic-entry");
+  await click(p, "Course health");
+  const first = await press(p, "new", "Practice Remember the earliest index");
+  assert.equal(first.options.topic, "trace");
+  await click(p, "Finish");
+  await press(p, "finish", "Finish session");
+  await click(p, "All sets");
+  await ready(p, ".goal-row");
+  console.log("PASS deadline, calibration, blocked topics, focused practice and private course brief");
+}
+
 async function main() {
   const server = spawn(bin, ["study", "--no-open"], { env });
   let browser;
@@ -716,6 +760,7 @@ async function main() {
     await formatting(p);
     await management(p);
     await placement(p);
+    await agenda(p);
     await click(p, "Close study room");
     await p.locator("dialog").getByRole("button", { name: "Close study room", exact: true }).click();
     await ready(p, ".closed");

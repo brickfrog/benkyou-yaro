@@ -89,6 +89,8 @@ USAGE
       `known` is prerequisite-closed — lists it under `retracted`: that is earned
       evidence being discarded, so check it rather than skim past it.
 
+  benkyou agenda <goal>
+      Show course health, pacing, calibration and a batch of authoring requests.
   benkyou placement <goal>
       Show the adaptive question, assessment counts and practice frontier.
   benkyou ask <goal> [--node <id>]
@@ -424,6 +426,7 @@ fn run(args: &[String]) -> Result<String, String> {
             | "notes"
             | "study"
             | "topics"
+            | "agenda"
             | "placement"
     ) {
         return study_cli::run(cmd, &args[1..]);

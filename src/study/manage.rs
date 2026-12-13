@@ -176,6 +176,12 @@ pub(super) fn apply(path: &Path, req: Request, stored_name: Option<&str>) -> Res
             if title.is_empty() || title.chars().count() > 200 {
                 return Err("Choose a title of 1–200 characters.".into());
             }
+            if deadline
+                .as_ref()
+                .is_some_and(|d| !d.is_empty() && crate::record::day_number(d).is_none())
+            {
+                return Err("Choose a valid calendar date.".into());
+            }
             raw["goal"]["target"] = json!(title);
             raw["goal"]["deadline"] = json!(deadline.filter(|d| !d.is_empty()));
             raw["description"] = json!(description.filter(|s| !s.trim().is_empty()));

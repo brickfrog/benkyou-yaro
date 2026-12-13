@@ -1,5 +1,6 @@
 //! One durable study session per goal. CLI and loopback UI share the same
 //! transitions and projections. Only the browser requires a local server.
+mod agenda;
 mod author;
 mod coding;
 mod engine;
@@ -12,6 +13,7 @@ mod spelling;
 mod trash;
 pub mod web;
 
+pub use agenda::agenda;
 pub use author::{check_repair, export, Addition};
 pub use coding::Runner;
 pub(crate) use engine::recover_pending;

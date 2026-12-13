@@ -70,6 +70,32 @@ the actual performance to do.
 the same data used by `seed`, `ask`, `record` and `fringe`. A second tab
 or a terminal that changes the assessment invalidates stale answers.
 
+### Course health and authoring requests
+
+Open **Course health** from the set's settings or topic map. The same view
+is available as `benkyou agenda cafe`. It highlights the accessible topics
+with the largest dependent groups and counts up to five consecutive
+attempts that needed help or missed. Diagnostics and skips do not count.
+Use **Practice** to focus on a topic.
+
+The estimate adds the authored minutes of each unfinished topic. It divides
+that sum over UTC days through the target date, including today. It excludes
+future review time. **Edit details** sets the date. Unfinished sets with
+target dates appear first after sessions in progress. A free-form deadline
+in an older file can still be read. Use `YYYY-MM-DD` to get a daily pace.
+
+Compare your own predictions with the next direct assessment of the same
+probe. The latest prediction before an answer wins. A placement self-check
+is your own judgement. A blank rate means there are no paired answers yet.
+Old beliefs, inferred passes, skips and partial results never fill in missing
+data.
+
+**Download course brief** collects missing performances, new variants,
+skipped probes and optional enrichment for topics with fewer than two
+questions. It includes the goal, public prompts, objectives, request types
+and argument lists for `benkyou order`. The download leaves out the rest of
+the report and your private learner data. Nothing is sent automatically.
+
 ### Keeping a set current
 
 Choose the gear beside a set, then **Edit set**. **Edit details** changes

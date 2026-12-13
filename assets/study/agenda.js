@@ -1,0 +1,68 @@
+async function showAgenda(key) {
+  return exclusive("Reviewing course progress…", async () => {
+    const data = await api("agenda?goal=" + encodeURIComponent(key));
+    state.page = "agenda";
+    const { pace, calibration: cal, brief, bottlenecks } = data;
+    const whenDue = !pace.deadline
+      ? "Set a target date in Edit set to see a daily pace."
+      : pace.days_until == null
+        ? "Use a target date in YYYY-MM-DD format to estimate a daily pace."
+        : pace.days_until < 0
+          ? "Your target date has passed. Choose a new one in Edit set."
+          : pace.minutes_per_day + " min per day through " + pace.deadline + ", including today.";
+    const schedule = div("paper stack compact settings-card",
+      text("eyebrow", "Study pace"), title(2, pace.minutes_left + " min remaining"),
+      para("", pace.minutes_left ? whenDue : "All topics demonstrated. Continue with reviews."),
+      para("muted small", "Estimate from unfinished topics. Review time is extra."),
+      button("secondary", "Topics & progress", () => showTopics(key)));
+    const metric = (name, count, total) => div("stat",
+      h("strong", {}, total ? Math.round(count / total * 100) + "%" : "—"),
+      div("", name, para("small muted", total ? count + " of " + total : "No matching predictions")));
+    const calibration = div("paper stack compact settings-card",
+      text("eyebrow", "Placement"), title(2, "How well did you predict?"),
+      metric("Missed when confident", cal.unexpected_misses, cal.confident),
+      metric("Passed when doubtful", cal.unexpected_passes, cal.doubtful),
+      para("small muted", "Only predictions followed by a pass or miss on the same probe count. Partial answers and skipped questions stay out."));
+    const focus = div("paper topics",
+      title(2, "Where to focus"),
+      para("muted small", "Repeated misses, assisted answers and topics holding up later work."),
+      div("topic-list",
+        bottlenecks.length ? bottlenecks.map((item) =>
+          div("topic-entry",
+            div("topic-copy", h("strong", {}, item.title),
+              item.blocking > 0 && para("small muted", plural(item.blocking, "topic") + " downstream"),
+              item.recent_difficulties >= 2 && para("small muted",
+                plural(item.recent_difficulties, "recent attempt") + " without an independent pass · " + item.assisted + " assisted")),
+            item.locked ? text("badge skipped", "Locked") :
+              !data.in_progress && button("link", "Practice " + item.title, () =>
+                enter(key, "new", { ...state.options, mode: "extra", topic: item.id }), "Practice", icon("arrow", 16))
+          )) : para("muted", "No recurring difficulties or blocked topics right now.")));
+    const requests = div("paper topics agenda-requests",
+      title(2, "Material to prepare"),
+      para("muted small", "Share the brief with a tutor or agent. It includes topic descriptions and prompts. Check it before sharing."));
+    for (const [reason, label] of [
+      ["needs_practice", "Add checked exercises"],
+      ["needs_variant", "Write fresh problems"],
+      ["rewrite", "Replace unclear probes"],
+      ["thin_topic", "Add variety where useful"],
+    ]) {
+      const matching = brief.requests.filter((x) => x.reason === reason);
+      if (!matching.length) continue;
+      requests.append(h("details", { class: "shelf" },
+        h("summary", {}, label + " (" + matching.length + ")", icon("down")),
+        ...matching.map((r) => div("topic-entry", div("topic-copy",
+          h("strong", {}, r.title), para("small muted", r.probe))))));
+    }
+    if (brief.requests.length) requests.append(
+      button("primary", "Download course brief", () =>
+        downloadText("course-brief.json", JSON.stringify(brief, null, 2) + "\n", "application/json"),
+        icon("download"), "Download course brief"));
+    else requests.append(para("muted", "Your course has no outstanding requests."));
+    show(libraryHeader("library"),
+      div("wrap topic-intro",
+        button("plain back", "All sets", () => leave(), icon("back", 17), "All sets"),
+        text("eyebrow", "Course health"), title(1, data.target)),
+      div("wrap study-layout topic-layout agenda", div("stack", focus, requests), div("stack", schedule, calibration)));
+    document.title = data.target + " · Course health";
+  });
+}

@@ -72,6 +72,7 @@ pub fn overview(path: &Path) -> Result<Value, String> {
         "target":course.graph.goal.target, "description":course.description, "archived":course.archived,
         "inventory":planner::inventory(&course, &f, &log.notebook, today),
         "placement":super::placement::useful(&course.graph),
+        "deadline":course.graph.goal.deadline,"deadline_day":course.graph.goal.deadline.as_deref().and_then(crate::record::day_number),
         "in_progress":active.is_some(), "completed":active.map(|s| s.results.len()),
         "options":active.map(|s| &s.options), "last":recent.first(),
         "recent":recent, "sessions":log.history.len(), "today":today,

@@ -205,6 +205,31 @@ fn is_leap(y: u64) -> bool {
     y.is_multiple_of(4) && (!y.is_multiple_of(100) || y.is_multiple_of(400))
 }
 
+/// An exact calendar date on the scheduler's UTC day scale. Older goal
+/// files can contain free-form deadlines. Leave those unconverted.
+pub(crate) fn day_number(text: &str) -> Option<i64> {
+    let raw = text.as_bytes();
+    if raw.len() != 10 || raw[4] != b'-' || raw[7] != b'-' || !text.is_ascii() {
+        return None;
+    }
+    let number = |s: &str| {
+        s.bytes()
+            .all(|c| c.is_ascii_digit())
+            .then(|| s.parse::<u64>().ok())
+            .flatten()
+    };
+    let year = number(&text[..4])?;
+    let month = number(&text[5..7])?;
+    let day = number(&text[8..])?;
+    if year == 0 || !(1..=12).contains(&month) || !(1..=month_days(year, month)).contains(&day) {
+        return None;
+    }
+    let y = year - 1;
+    let preceding = y * 365 + y / 4 - y / 100 + y / 400;
+    let within = (1..month).map(|m| month_days(year, m)).sum::<u64>() + day - 1;
+    Some((preceding + within) as i64 - 719_162)
+}
+
 fn month_days(y: u64, m: u64) -> u64 {
     match m {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
