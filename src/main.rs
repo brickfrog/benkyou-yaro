@@ -33,7 +33,7 @@ USAGE
       Open the local study room. Pick a starter, paste your own questions, or
       resume an existing set. Only executable exercises need a runner.
 
-  benkyou init <name> (--sample mandarin|chemistry|algorithms | --pairs FILE | --from COURSE.json) [--title TEXT]
+  benkyou init <name> (--sample mandarin|chemistry|algorithms|workshop | --pairs FILE | --from COURSE.json) [--title TEXT]
       Start a new set. Use samples to list starters or schema --study for an example.
       With --pairs FILE, init and add accept --format auto|pairs|csv|tsv|markdown|anki.
       Use prompt :: answer, quoted tables, Markdown Q/A or cloze, or Anki text notes.
@@ -58,8 +58,8 @@ USAGE
       Both study and next accept --topic ID to focus on one available topic.
       This includes familiar material unless --mode explicitly says otherwise.
 
-  benkyou samples | benkyou schema --study [--sample mandarin|chemistry|algorithms]
-      List the three starters or print a complete, editable course.
+  benkyou samples | benkyou schema --study [--sample mandarin|chemistry|algorithms|workshop]
+      List the starters or print a complete, editable course.
 
   benkyou --version
       The binary's version. The skill that drives it ships separately, so this is

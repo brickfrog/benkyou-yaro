@@ -1,0 +1,6 @@
+{
+  "loan_days": 0,
+  "renewal_limit": 0,
+  "email_enabled": false,
+  "reminder_days": []
+}

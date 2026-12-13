@@ -1,0 +1,41 @@
+schema_version = "1"
+
+[task]
+id = "library-debug-01"
+concept_id = "renewals"
+kind = "debug"
+guidance_level = "blank"
+generated_by = "benkyou"
+
+[limits]
+setup_secs = 10
+learner_secs = 15
+check_secs = 15
+
+[workspace]
+run_cmd = "python3 -B test_renew.py"
+
+[verify]
+cmd = "python3 -B -m check.cases"
+must_pass = ["correctness"]
+hidden = true
+
+[[known_bad]]
+id = "blocks_due_day"
+trap = "Fixes early renewal but keeps the boundary error."
+files."renew.py" = '''
+def renew(due_day, today, holds):
+    if holds or today >= due_day:
+        return None
+    return due_day + 14
+'''
+
+[[known_bad]]
+id = "ignores_holds"
+trap = "Fixes dates while breaking the hold safeguard."
+files."renew.py" = '''
+def renew(due_day, today, holds):
+    if today > due_day:
+        return None
+    return due_day + 14
+'''

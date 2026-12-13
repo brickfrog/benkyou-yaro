@@ -186,7 +186,7 @@ async function noteFiles(p) {
   await ready(p, "#answer");
   assert.equal(await p.innerText(".prompt"), "[…] means tea");
   assert.equal(cli("overview", "chinese").inventory.activities, 2);
-  assert.equal(await p.locator(".text-preview").count(), 0);
+  await p.locator(".text-preview").waitFor({ state: "detached" });
   await p.fill("#answer", "茶");
   const res = await press(p, "answer", "Check answer");
   assert.equal(res.credit.score, 1);
@@ -249,6 +249,18 @@ async function drills(p) {
   await click(p, "All sets");
   await ready(p, ".goal-row");
   console.log("PASS timed drills, pause, paste, reload, composition, accuracy and retirement");
+}
+
+async function pickTask(p) {
+  if (!(await p.locator(".starter").first().isVisible())) await p.locator(".samples summary").first().click();
+  await click(p, "Pick a task in Library data lab");
+  const start = await press(p, "open", "Overdue titles");
+  assert.equal(start.options.topic, "late_titles");
+  assert.equal(start.prompt.kind, "lesson");
+  assert.equal(start.prompt.id, "stream-example");
+  await click(p, "All sets");
+  await ready(p, ".goal-row");
+  console.log("PASS focus on one independent workshop task");
 }
 
 async function build(p) {
@@ -362,6 +374,13 @@ async function mixedBuilder(p) {
 
 async function sample(p, name) {
   const course = cli("schema", "--study", "--sample", name);
+  const lab = {
+    sql: ["answer.sql",
+      "SELECT b.name, COUNT(l.id) FROM branches b LEFT JOIN loans l ON l.branch=b.name AND l.returned=0 GROUP BY b.name ORDER BY b.name"],
+    debug: ["renew.py", "def renew(due_day, today, holds):\n    if holds or today > due_day: return None\n    return due_day + 14\n"],
+    terminal: ["report.sh", "grep '^late\t' | cut -f2 | LC_ALL=C sort -u\n"],
+    artifact: ["policy.json", JSON.stringify({ loan_days: 21, renewal_limit: 2, email_enabled: true, reminder_days: [7,1] })],
+  };
   if (name === "mandarin") await p.setViewportSize({ width: 390, height: 844 });
   else await p.setViewportSize({ width: 1320, height: 860 });
   await ensureFits(p);
@@ -386,6 +405,7 @@ async function sample(p, name) {
       state = await press(p, "continue", "Continue");
     } else if (q.kind === "code") {
       assert(q.code, q.unavailable);
+      if (lab[q.id]) await click(p, lab[q.id][0]);
       const starter = await p.inputValue("#editor");
       await screenshot(p, "code");
       await p.setViewportSize({ width: 375, height: 780 });
@@ -399,8 +419,8 @@ async function sample(p, name) {
         assert.equal(state.output.verdict, "Fail");
         continue;
       }
-      assert(starter.includes("def "));
-      const code =
+      assert(starter.length > 0);
+      const code = lab[q.id] ? lab[q.id][1] :
         q.id === "pair"
           ? "def pair_sum(values, target):\n    seen = {}\n    for i, x in enumerate(values):\n        if target-x in seen: return seen[target-x], i\n        seen.setdefault(x, i)\n"
           : "def longest_gap(readings):\n    return max((i-readings.index(v) for i, v in enumerate(readings)), default=0)\n";
@@ -495,7 +515,7 @@ echo changed > work/answer.txt
     await p.getByLabel("Prompt", { exact: true }).inputValue(),
     course.items.find((q) => q.id === "pair").prompt
   );
-  assert.equal(await select.locator('optgroup[label="Included problems"] option').count(), 2);
+  assert.equal(await select.locator('optgroup[label="Included problems"] option').count(), 6);
   assert.equal(await select.locator('optgroup[label="Your exercise bank"] option').count(), 1);
   await select.selectOption("manual");
   assert(await p.getByLabel("Full exercise digest").isVisible());
@@ -878,6 +898,7 @@ async function main() {
     await sample(p, "chemistry");
     if (process.env.BENKYOU_BROWSER_CODE === "1") {
       await sample(p, "algorithms");
+      await sample(p, "workshop");
       await externalEditor(p);
       await portable(p);
     }
@@ -887,6 +908,7 @@ async function main() {
     await agenda(p);
     await drills(p);
     await noteFiles(p);
+    await pickTask(p);
     await click(p, "Close study room");
     await p.locator("dialog").getByRole("button", { name: "Close study room", exact: true }).click();
     await ready(p, ".closed");

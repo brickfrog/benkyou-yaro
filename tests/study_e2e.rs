@@ -110,7 +110,25 @@ fn complete(name: &str, expected: usize) {
                         let run = l.ok(&["next", name, "--run", "--revision", rev]);
                         assert_eq!(run["output"]["exit"], 0);
                         assert!(run["credit"].is_null());
-                        let body = match item["id"].as_str().unwrap() {
+                        let id = item["id"].as_str().unwrap();
+                        let mut file = "solution.py";
+                        let body = match id {
+                            "sql" => {
+                                file = "answer.sql";
+                                "SELECT name, (SELECT COUNT(*) FROM loans WHERE branch = b.name AND returned = 0) FROM branches AS b ORDER BY name"
+                            }
+                            "debug" => {
+                                file = "renew.py";
+                                "def renew(due_day, today, holds):\n    return due_day + 14 if today <= due_day and holds == 0 else None\n"
+                            }
+                            "terminal" => {
+                                file = "report.sh";
+                                "grep '^late\t' | cut -f2 | LC_ALL=C sort -u\n"
+                            }
+                            "artifact" => {
+                                file = "policy.json";
+                                r#"{"email_enabled":true,"reminder_days":[7,1],"loan_days":21,"renewal_limit":2}"#
+                            }
                             "pair" => {
                                 r#"def pair_sum(values, target):
     earlier = {}
@@ -133,7 +151,7 @@ fn complete(name: &str, expected: usize) {
                             }
                             _ => unreachable!(),
                         };
-                        fs::write(work.join("solution.py"), body).unwrap();
+                        fs::write(work.join(file), body).unwrap();
                         state = l.ok(&[
                             "next",
                             name,
@@ -166,8 +184,7 @@ fn complete(name: &str, expected: usize) {
             }
             "feedback" => {
                 assert_eq!(state["credit"]["score"], 1.0, "{p}");
-                // Each fixture includes at least one topic whose first question
-                // alone is insufficient, plus ordinary alternative practice.
+                // Some starter topics require more than one checkpoint.
                 let needs_more = matches!(
                     p["id"].as_str().unwrap(),
                     "trace-map" | "complement" | "tea-en" | "assemble" | "meaning" | "reverse-co2"
@@ -218,6 +235,30 @@ fn a_chemistry_session_with_calculations_and_a_self_check() {
 fn a_python_session_gates_runs_and_grades_two_distinct_problems() {
     if support::sandbox().is_some() {
         complete("algorithms", 7);
+    }
+}
+
+#[test]
+fn library_workshop_runs_every_non_kata_kind_and_preserves_exercise_identity() {
+    if support::sandbox().is_some() {
+        complete("workshop", 8);
+    }
+    let learner = Learner::new();
+    learner.ok(&["init", "lab", "--sample", "workshop"]);
+    let bundle = learner.ok(&["export", "lab", "--bundle"]);
+    for (entry, kind) in bundle["exercises"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(["sql", "debug", "terminal", "artifact"])
+    {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("assets/study/workshop")
+            .join(kind);
+        assert_eq!(
+            entry["digest"],
+            benkyou::digest::exercise_digest(&source).unwrap()
+        );
     }
 }
 

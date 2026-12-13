@@ -91,7 +91,7 @@ nav, .switcher { display: flex; align-self: stretch; gap: 28px; }
   padding: 9px 13px; border: 1px solid #d3d6ce; background: #fffefa;
 }
 .plan-btn>svg:last-child { margin-left: 5px; }
-.starter-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 22px; }
+.starter-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 16px; }
 .starter {
   display: flex; position: relative; transition: transform .15s;
   flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0;
@@ -104,6 +104,8 @@ nav, .switcher { display: flex; align-self: stretch; gap: 28px; }
 .mandarin { background: #f6c7ac; }
 .chemistry { background: #c5e1cc; }
 .algorithms { background: #d7d8f2; }
+.workshop { background: #f5df9e; }
+.workshop+.starter-copy>.eyebrow { color: #80541c; }
 .starter-copy { flex: 1; display: flex; flex-direction: column; padding: 22px 24px 19px; }
 .starter-copy>.eyebrow { color: #826251; margin-bottom: 7px; font-size: .68rem; }
 .chemistry+.starter-copy>.eyebrow { color: #406c55; }
@@ -418,7 +420,7 @@ dialog input:not([type=radio]),dialog textarea,dialog select { margin: 6px 0; fo
 .focused #editor,.focused .line-numbers { height: 60vh; }
 @media (max-width: 1030px) {
   .wrap { width: 92%; }
-  .starter-grid { gap: 14px; }
+  .starter-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
   .starter-copy { padding: 19px 17px 16px; }
   .study-layout { grid-template-columns: minmax(0,1fr) 246px; gap: 19px; }
   .session-plan, .notepad { padding: 17px; }

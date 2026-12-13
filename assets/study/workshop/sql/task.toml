@@ -1,0 +1,47 @@
+schema_version = "1"
+
+[task]
+id = "library-sql-01"
+concept_id = "branch_counts"
+kind = "sql"
+guidance_level = "blank"
+generated_by = "benkyou"
+
+[limits]
+setup_secs = 10
+learner_secs = 15
+check_secs = 15
+
+[workspace]
+run_cmd = "python3 -B preview.py"
+
+[verify]
+cmd = "python3 -B -m check.cases"
+must_pass = ["correctness"]
+hidden = true
+
+[[known_bad]]
+id = "drops_empty_branches"
+trap = "Filters out branches without an open loan."
+files."answer.sql" = '''
+SELECT branch, COUNT(*) FROM loans
+WHERE returned = 0 GROUP BY branch ORDER BY branch
+'''
+
+[[known_bad]]
+id = "counts_outer_rows"
+trap = "Counts the placeholder row that LEFT JOIN produces for an empty branch."
+files."answer.sql" = '''
+SELECT b.name, COUNT(*) FROM branches b
+LEFT JOIN loans l ON b.name = l.branch AND l.returned = 0
+GROUP BY b.name ORDER BY b.name
+'''
+
+[[known_bad]]
+id = "counts_returns"
+trap = "Includes returned books in the count."
+files."answer.sql" = '''
+SELECT b.name, COUNT(l.id) FROM branches b
+LEFT JOIN loans l ON b.name = l.branch
+GROUP BY b.name ORDER BY b.name
+'''

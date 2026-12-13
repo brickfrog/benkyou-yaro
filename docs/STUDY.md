@@ -219,8 +219,9 @@ large exports into sets of at most 50,000 questions and 32 MiB of expanded text.
 For multiple questions per topic, prerequisites or precise grading rules, use
 JSON. `benkyou schema --study --sample chemistry` prints a full working example.
 The same format is used by the [Mandarin](../assets/study/mandarin.json),
-[chemistry](../assets/study/chemistry.json) and
-[Python](../assets/study/algorithms.json) starters.
+[chemistry](../assets/study/chemistry.json),
+[Python](../assets/study/algorithms.json) and
+[library data lab](../assets/study/workshop.json) starters.
 
 Here is a small `rhythm.json` you can study with
 `benkyou init rhythm --from rhythm.json` and `benkyou study rhythm`.
@@ -289,7 +290,7 @@ to keep its review history distinct.
 | `number` | `value`, optional `tolerance` and `unit` | Finite numbers. Tolerance is absolute and defaults to zero. Enter the number alone or append the displayed unit exactly. Scientific notation works. Units are never converted. |
 | `sequence` | `parts`, optional `separator` | Give pieces in their correct order. They appear shuffled. The terminal accepts a JSON array or joined text. The separator defaults to a space. |
 | `self` | `rubric`, optional `sample` | Observable criteria plus an optional model response. Reveal after the attempt. |
-| `code` | `exercise` | A full lowercase bank digest. The starters also use `builtin:pair` and `builtin:gap` with their original topic ids. |
+| `code` | `exercise` | A full lowercase bank digest or an included problem with its original topic id. |
 
 A topic's `kind` is `fact`, `concept`, `context`, `skill` or `tool`. Set
 `gradable` to `false` for a performance only a person can assess. Link the
@@ -424,6 +425,20 @@ a new, less guided variant. A solved independent problem eventually calls
 for a new problem on the same skill. See `inventory.needs_variant` and
 `follow_up`. Use `order GOAL --kind exercise --node ID`, validate the new
 problem and attach the new digest.
+
+The **Library data lab** starter lets you **Pick a task** or work through
+all four in an 18-minute session. Run `benkyou init lab --sample workshop`
+and `benkyou study lab` to start from the terminal. The
+[source directories](../assets/study/workshop) double as exercise templates.
+
+| Included problem | Topic id | Learner file |
+|---|---|---|
+| `builtin:pair` | `find_pair` | `solution.py` |
+| `builtin:gap` | `longest_gap` | `solution.py` |
+| `builtin:sql` | `branch_counts` | `answer.sql`, tested against several SQLite databases |
+| `builtin:debug` | `renewals` | `renew.py`, with a visible reproduction and hidden regression checks |
+| `builtin:terminal` | `late_titles` | `report.sh`, run by `sh` with different input streams |
+| `builtin:artifact` | `loan_policy` | `policy.json`, checked for keys, types and values |
 
 For a custom set, choose **Code challenge** in the builder. Pick an included
 problem or a local bank entry. Two programs with the same concept id share

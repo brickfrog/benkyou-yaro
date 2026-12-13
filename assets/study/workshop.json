@@ -1,0 +1,107 @@
+{
+  "goal": { "id": "workshop", "target": "Library data lab", "budget_hours": 1 },
+  "description": "Work a shift at the checkout desk. Count loans in SQLite, fix a renewal rule, filter a report in the shell and deliver a JSON policy.",
+  "nodes": [
+    {
+      "id": "branch_counts",
+      "title": "Open loans by branch",
+      "kind": "skill",
+      "probe": "How would you include a branch with zero open loans in a SQL count?",
+      "goals": ["Preserve every branch.", "Count only loans that are still out."],
+      "cost_minutes": 6,
+      "relevance": 1,
+      "provenance": "user"
+    },
+    {
+      "id": "renewals",
+      "title": "The renewal deadline",
+      "kind": "skill",
+      "probe": "Reproduce an off-by-one bug in a renewal rule and fix it while preserving other behavior.",
+      "goals": ["Handle early and same-day renewals.", "Respect overdue books and reader holds."],
+      "cost_minutes": 5,
+      "relevance": 1,
+      "provenance": "user"
+    },
+    {
+      "id": "late_titles",
+      "title": "Overdue titles",
+      "kind": "tool",
+      "probe": "How would you filter a tab-separated stream by an exact status and print distinct titles in order?",
+      "goals": ["Keep complete titles including spaces.", "Deduplicate and sort the selected rows."],
+      "cost_minutes": 5,
+      "relevance": 1,
+      "provenance": "user"
+    },
+    {
+      "id": "loan_policy",
+      "title": "The policy file",
+      "kind": "skill",
+      "probe": "Encode a mix of numbers, a flag and an ordered list in an application configuration file.",
+      "goals": ["Deliver a valid JSON object with the requested keys, types and values."],
+      "cost_minutes": 3,
+      "relevance": 1,
+      "provenance": "user"
+    }
+  ],
+  "edges": [
+    {
+      "from": "branch_counts", "to": "late_titles", "type": "helps", "strength": 0.4,
+      "reason": "The SQL report introduces the difference between a loan's status and the text of its title.",
+      "provenance": "user", "confidence": 0.8
+    }
+  ],
+  "items": [
+    {
+      "id": "join-example", "node": "branch_counts", "kind": "lesson",
+      "prompt": "Keep the empty branches",
+      "body": "The library needs a daily report. A branch with zero loans still belongs in it.\n\nSuppose you were counting active members per branch. A `LEFT JOIN` keeps a row even when no member matches. `COUNT(m.id)` ignores that row's null member id.\n\n```sql\nSELECT b.name, COUNT(m.id)\nFROM branches AS b\nLEFT JOIN members AS m\n  ON m.home = b.name AND m.active = 1\nGROUP BY b.name\nORDER BY b.name\n```\n\nPutting `m.active = 1` in a `WHERE` clause would drop branches with no active members. Now apply the same idea to loans.",
+      "seconds": 60
+    },
+    {
+      "id": "sql", "node": "branch_counts", "kind": "code", "exercise": "builtin:sql",
+      "prompt": "Count open loans at every branch",
+      "hint": "Start with branches. Filter the matching loan rows in the join condition.",
+      "explanation": "Counting a non-null loan id excludes the placeholder produced by an unmatched left join.",
+      "seconds": 300
+    },
+    {
+      "id": "debug-example", "node": "renewals", "kind": "lesson",
+      "prompt": "Test the day on both sides of a boundary",
+      "body": "A reader can collect a reservation through day 10. Try days 9, 10 and 11. The expected results are yes, yes and no.\n\n```python\nexpired = today > last_day\n```\n\nThe checkout desk reports two renewal bugs. Check the comparison first, then ask which date the extension should start from. Use Run to see the two failures.",
+      "seconds": 45
+    },
+    {
+      "id": "debug", "node": "renewals", "kind": "code", "exercise": "builtin:debug",
+      "prompt": "Repair the renewal rule in Python",
+      "hint": "A book due on day 20 gets the same new due day whether renewed on day 12 or day 20.",
+      "explanation": "A boundary test protects the due day. The guard cases protect the hold and overdue rules.",
+      "seconds": 240
+    },
+    {
+      "id": "stream-example", "node": "late_titles", "kind": "lesson",
+      "prompt": "Work with fields instead of words",
+      "body": "An export stores a status and a title on each line, separated by a tab. A title may contain spaces. Here is a shell loop that prints the titles of returned books.\n\n```sh\nwhile IFS=\"$(printf '\\t')\" read -r status title; do\n  if [ \"$status\" = returned ]; then\n    printf '%s\\n' \"$title\"\n  fi\ndone\n```\n\nFor a distinct list in byte order, pipe the output into `LC_ALL=C sort -u`. Run reads a sample file through standard input.",
+      "seconds": 60
+    },
+    {
+      "id": "terminal", "node": "late_titles", "kind": "code", "exercise": "builtin:terminal",
+      "prompt": "Make an overdue reading list in the shell",
+      "hint": "Match the status field exactly. A book title might itself contain the word late.",
+      "explanation": "Filtering first and then sorting the titles keeps repeated loans from producing duplicate entries.",
+      "seconds": 240
+    },
+    {
+      "id": "config-example", "node": "loan_policy", "kind": "lesson",
+      "prompt": "Choose the correct JSON types",
+      "body": "The library software reads a configuration file. Valid syntax alone is not enough. A flag must be a boolean and the order of an array matters.\n\n```json\n{\n  \"enabled\": true,\n  \"days\": [14, 7, 2]\n}\n```\n\n`true` is a boolean. `\"true\"` is a string. JSON keys need double quotes.",
+      "seconds": 30
+    },
+    {
+      "id": "artifact", "node": "loan_policy", "kind": "code", "exercise": "builtin:artifact",
+      "prompt": "Deliver the new lending policy",
+      "hint": "Three weeks is 21 days. Record the reminder offsets from largest to smallest.",
+      "explanation": "The desk can now load the policy with the intended types and reminder order.",
+      "seconds": 120
+    }
+  ]
+}

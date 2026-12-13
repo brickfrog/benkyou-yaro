@@ -110,6 +110,26 @@ const drawing = {
     <path d="M39 80h14V68l21 20-21 20V96H39Z" fill="#ef6745"/>
     <path d="M55 37v16m-8-8h16m201 14v16m-8-8h16" fill="none"/>
   `,
+  workshop: `
+    <ellipse cx="160" cy="145" rx="121" ry="8" fill="#b98d44" opacity=".38" stroke="none"/>
+    <circle cx="153" cy="85" r="69" fill="#efc365" stroke="none"/>
+    <g transform="rotate(-7 135 90)">
+      <path d="M74 88h120v45H74a22 22 0 0 1 0-45Z" fill="#df6244"/>
+      <path d="M74 95h117q-8 15 0 31H74a15 15 0 0 1 0-31Z" fill="#fff8da"/>
+      <path d="M75 105h91m-75 10h84" stroke="#bd8946"/>
+      <path d="M100 114v31l10-8 10 8v-31Z" fill="#70af95"/>
+      <path d="M83 49h124v40H83a20 20 0 0 1 0-40Z" fill="#5b908b"/>
+      <path d="M83 56h121q-7 13 0 26H83a13 13 0 0 1 0-26Z" fill="#fff8da"/>
+      <path d="M84 68h97" stroke="#bd8946"/>
+    </g>
+    <path d="M175 59v67c0 23 86 23 86 0V59" fill="#7380b6"/>
+    <path d="M175 59v42c0 23 86 23 86 0V59" fill="#a6afe0"/>
+    <path d="M175 59v20c0 23 86 23 86 0V59" fill="#bac6ee"/>
+    <ellipse cx="218" cy="59" rx="43" ry="16" fill="#fff7de"/>
+    <g fill="#fff7de"><circle cx="190" cy="82" r="3"/><circle cx="190" cy="105" r="3"/><circle cx="190" cy="129" r="3"/></g>
+    <path d="M122 46V24l35 16-35 16Z" fill="#ec6b46"/>
+    <path d="M47 38v16m-8-8h16m213 46v18m-9-9h18M245 17v12m-6-6h12"/>
+  `,
 };
 function artwork(name) {
   const frame = h("div", { class: "art " + name, "aria-hidden": "true" });

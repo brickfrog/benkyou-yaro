@@ -13,14 +13,14 @@ use std::sync::OnceLock;
 type Bundle = &'static [(&'static str, &'static str)];
 
 macro_rules! bundle {
-    ($name:literal, $($file:literal),+) => {
-        &[$(($file, include_str!(concat!("../../assets/study/algorithms/", $name, "/", $file)))),+]
+    ($name:expr, $($file:literal),+) => {
+        &[$(($file, include_str!(concat!("../../assets/study/", $name, "/", $file)))),+]
     };
 }
 macro_rules! python {
     ($name:literal) => {
         bundle!(
-            $name,
+            concat!("algorithms/", $name),
             "task.toml",
             "instruction.md",
             "setup/solution.py",
@@ -30,20 +30,48 @@ macro_rules! python {
     };
 }
 
+macro_rules! workshop {
+    ($kind:literal, $($file:literal),+) => {
+        bundle!(concat!("workshop/", $kind), "task.toml", "instruction.md", $($file),+, "check/cases.py","solution/solve.sh")
+    };
+}
+
+// Files must follow the digest order. Each embedded task is also gated
+// against the computed identity when materialized for the first time.
+fn included(name: &str) -> Option<(&'static str, &'static str, Bundle)> {
+    Some(match name {
+        "builtin:pair" => ("find_pair", "Python", python!("pair")),
+        "builtin:gap" => ("longest_gap", "Python", python!("gap")),
+        "builtin:sql" => (
+            "branch_counts",
+            "SQLite",
+            workshop!("sql", "setup/answer.sql", "setup/preview.py"),
+        ),
+        "builtin:debug" => (
+            "renewals",
+            "Debug Python",
+            workshop!("debug", "setup/renew.py", "setup/test_renew.py"),
+        ),
+        "builtin:terminal" => (
+            "late_titles",
+            "Shell",
+            workshop!("terminal", "setup/report.sh", "setup/sample.tsv"),
+        ),
+        "builtin:artifact" => (
+            "loan_policy",
+            "JSON",
+            workshop!("artifact", "setup/policy.json"),
+        ),
+        _ => return None,
+    })
+}
+
 pub(super) fn builtin(name: &str) -> Option<Bundle> {
-    match name {
-        "builtin:pair" => Some(python!("pair")),
-        "builtin:gap" => Some(python!("gap")),
-        _ => None,
-    }
+    included(name).map(|(_, _, files)| files)
 }
 
 pub(super) fn builtin_node(name: &str) -> Option<&'static str> {
-    match name {
-        "builtin:pair" => Some("find_pair"),
-        "builtin:gap" => Some("longest_gap"),
-        _ => None,
-    }
+    included(name).map(|(node, _, _)| node)
 }
 
 pub(super) fn valid_key(name: &str) -> bool {
@@ -76,13 +104,17 @@ pub(super) fn banked() -> Result<BTreeMap<String, bank::Meta>, String> {
 pub(super) fn catalog() -> Result<Value, String> {
     let mut choices = Vec::new();
     let mut local = banked()?;
-    for item in super::sample("algorithms")?.items {
-        if let Format::Code { exercise } = &item.format {
-            local.remove(&item.key());
-            choices.push(
-                json!({"exercise":exercise, "node":item.node, "title":item.prompt,
-                "kind":"Python", "builtin":true}),
-            );
+    for course in ["algorithms", "workshop"] {
+        for item in super::sample(course)?.items {
+            if let Format::Code { exercise } = &item.format {
+                let (_, kind, _) =
+                    included(exercise).ok_or("unexpected external exercise in starter")?;
+                local.remove(&item.key());
+                choices.push(
+                    json!({"exercise":exercise, "node":item.node, "title":item.prompt,
+                "kind":kind, "builtin":true}),
+                );
+            }
         }
     }
     for (digest, meta) in local {

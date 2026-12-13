@@ -12,7 +12,7 @@ function listField(label, choices) {
 }
 
 // Populate this only when a code question is chosen. No runner is needed
-// to browse the two bundled problems or the learner's own exercise bank.
+// to browse the bundled problems or the learner's own exercise bank.
 function problemPicker(fields, prompt) {
   const selector = listField("Choose a problem", [
     ["", "Select a problem…"],

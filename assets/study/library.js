@@ -82,19 +82,28 @@ function planButton() {
 function starter(sample) {
   const { category, activities: n, seconds } = sample;
   const minutes = Math.max(1, Math.round(seconds / 60)) + " min";
-  const create = (place) => exclusive("Adding your set…", async () => {
+  const create = (place, topic = null) => exclusive("Adding your set…", async () => {
     const created = await api("create", { kind: "sample", sample: sample.id });
     const query = "?goal=" + encodeURIComponent(created.key);
     if (place) {
       placementPage(created.key, await api("placement" + query), "triage");
       return;
     }
-    const options = { ...state.options, mode: "mix" };
+    const options = { ...state.options, mode: "mix", topic };
     const session = await api("study" + query, { action: "open", options });
     state.key = created.key;
     state.elapsed = 0;
     receive(session);
   });
+  function chooseTask() {
+    const d = dialog("Pick a task", div("stack",
+      para("muted", "Start a fresh set with one focused session. The other tasks stay in your library."),
+      sample.tasks.map((t) => button("secondary", t.title, () => {
+        d.close();
+        return create(false, t.id);
+      }, t.title, text("muted small", t.minutes + " min")))
+    ));
+  }
   return h("article", { class: "starter" },
     artwork(sample.id),
     div("starter-copy",
@@ -104,7 +113,9 @@ function starter(sample) {
       div("starter-footer",
         text("small", icon("layers", 16), plural(n, "activity", "activities"), text("sep", "·"), minutes),
         text("round-arrow", icon("arrow", 19))),
-      sample.placement && button("link placement-link", "Placement check for " + sample.title, () => create(true), "Placement check")
+      sample.placement
+        ? button("link placement-link", "Placement check for " + sample.title, () => create(true), "Placement check")
+        : sample.tasks.length > 1 && button("link placement-link", "Pick a task in " + sample.title, chooseTask, "Pick a task")
     )
   );
 }

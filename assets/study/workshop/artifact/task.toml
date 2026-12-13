@@ -1,0 +1,31 @@
+schema_version = "1"
+
+[task]
+id = "library-artifact-01"
+concept_id = "loan_policy"
+kind = "artifact"
+guidance_level = "blank"
+generated_by = "benkyou"
+
+[limits]
+setup_secs = 10
+learner_secs = 15
+check_secs = 15
+
+[workspace]
+run_cmd = "python3 -B -m json.tool policy.json"
+
+[verify]
+cmd = "python3 -B -m check.cases"
+must_pass = ["correctness"]
+hidden = true
+
+[[known_bad]]
+id = "string_boolean"
+trap = "Stores the word true as a string."
+files."policy.json" = "{\"loan_days\":21,\"renewal_limit\":2,\"email_enabled\":\"true\",\"reminder_days\":[7,1]}"
+
+[[known_bad]]
+id = "wrong_order"
+trap = "Lists reminders in reverse order."
+files."policy.json" = "{\"loan_days\":21,\"renewal_limit\":2,\"email_enabled\":true,\"reminder_days\":[1,7]}"

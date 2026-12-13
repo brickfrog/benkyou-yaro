@@ -1,0 +1,35 @@
+schema_version = "1"
+
+[task]
+id = "library-terminal-01"
+concept_id = "late_titles"
+kind = "terminal"
+guidance_level = "blank"
+generated_by = "benkyou"
+
+[limits]
+setup_secs = 10
+learner_secs = 15
+check_secs = 15
+
+[workspace]
+run_cmd = "sh report.sh < sample.tsv"
+
+[verify]
+cmd = "python3 -B -m check.cases"
+must_pass = ["correctness"]
+hidden = true
+
+[[known_bad]]
+id = "keeps_repeats"
+trap = "Sorts without removing duplicates."
+files."report.sh" = '''
+while IFS="$(printf '\t')" read -r state title; do
+    if [ "$state" = late ]; then printf '%s\n' "$title"; fi
+done | LC_ALL=C sort
+'''
+
+[[known_bad]]
+id = "includes_returns"
+trap = "Prints titles regardless of status."
+files."report.sh" = "cut -f2 | LC_ALL=C sort -u"
