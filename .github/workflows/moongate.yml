@@ -1,0 +1,45 @@
+name: Moongate advisory review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      # The base branch supplies the policy. The Action reads the head through Git.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check live review prerequisites
+        id: preflight
+        env:
+          HAS_KEY: ${{ secrets.TYPESAFE_API_KEY != '' }}
+        run: |
+          if [[ ! -f .moongate.json ]]; then
+            echo "::notice::Live review starts after the policy lands on the base branch."
+          elif [[ "$HAS_KEY" != true ]]; then
+            echo "::notice::Live review skipped because TYPESAFE_API_KEY is unset."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Review the proposed change
+        if: steps.preflight.outputs.ready == 'true'
+        uses: brickfrog/moongate@6f9bfb146c6b2720ce8939031b2f696a230b1407 # v0.2.0
+        with:
+          mode: check
+          base: ${{ github.event.pull_request.base.sha }}
+          head: ${{ github.event.pull_request.head.sha }}
+          api-key: ${{ secrets.TYPESAFE_API_KEY }}

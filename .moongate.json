@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "model": "jev-1.13.0",
+  "rules": [
+    {
+      "id": "placement_spoilers",
+      "source": "docs/STUDY.md, Find a starting point. skill/SKILL.md, keep answers and worked reasoning in feedback.",
+      "severity": "advisory",
+      "globs": [
+        "assets/study/*.json",
+        "assets/study/placement.js",
+        "src/study/placement.rs"
+      ],
+      "context": ["assets/study/mandarin.json"],
+      "question": {
+        "type": "choice",
+        "instructions": "Does this patch newly give away a placement answer before the learner chooses Check myself? Placement shows a node's title alongside its probe and reserves probe_answer for comparison unless this patch changes that behavior. Compare visible wording with what the learner must recall. Use the Mandarin starter to check shared screen changes.",
+        "criteria": {
+          "violation": "Newly visible wording supplies the requested response, including a translation or equivalent phrase the learner can copy without knowing the answer.",
+          "compliant": "No new giveaway. A broad topic label, a stored answer key, an answer revealed on request, a worked lesson outside placement and an unchanged pre-existing clue all qualify.",
+          "insufficient_evidence": "The change could reveal an answer, but the evidence does not establish what is asked, what is visible or when it appears."
+        }
+      },
+      "message": "Check the placement heading and prompt together. Use a broader topic label or move the solution behind Check myself."
+    },
+    {
+      "id": "earned_mastery",
+      "source": "docs/STUDY.md, What counts as progress and Fluency drills. DESIGN.md, Assessment is the product.",
+      "severity": "advisory",
+      "globs": [
+        "src/assess.rs",
+        "src/progress.rs",
+        "src/progress/**/*.rs",
+        "src/study/engine.rs",
+        "src/study/planner.rs",
+        "src/study/placement.rs"
+      ],
+      "context": [],
+      "question": {
+        "type": "choice",
+        "instructions": "Does this change let a learner establish mastery or unlock dependents without the required evidence? Trace what counts as a pass. A prediction, hint, partial result or indirect practice alone cannot prove mastery. A machine-graded skill with a required program or timed drill needs that performance.",
+        "criteria": {
+          "violation": "The patch lets weaker evidence stand in for the required success, such as a familiarity claim proving knowledge, or a self-check or untimed warm-up satisfying a required performance.",
+          "compliant": "No new shortcut. Recording practice, scheduling reviews and reporting diagnostics are fine. Placement can establish knowledge. A checked calculation can itself be the performance, and human-assessed work may be self-rated. Preserve explicit external practice and valid prerequisite inference.",
+          "insufficient_evidence": "A changed path may award credit, but the evidence does not show whether it can satisfy the requirement or what checks apply."
+        }
+      },
+      "message": "Trace which attempt unlocks the topic. Keep predictions and assisted work separate from an independent pass and require the designated performance."
+    },
+    {
+      "id": "private_learner_data",
+      "source": "docs/STUDY.md, Course health and authoring requests, Extending and sharing.",
+      "severity": "advisory",
+      "globs": [
+        "src/study/author.rs",
+        "src/study/bundle.rs",
+        "src/study/agenda.rs",
+        "assets/study/agenda.js",
+        "assets/study/library.js"
+      ],
+      "context": [],
+      "question": {
+        "type": "choice",
+        "instructions": "Does this patch newly include private learner data in a reusable course export, exercise bundle or downloaded course-wide authoring brief? Distinguish what a learner sees locally from what goes into the shared file.",
+        "criteria": {
+          "violation": "The shared payload gains learner notes, drafts, submitted work, personal assessment or practice history, or private workspace data. Downloading the entire progress report as the course brief also violates the rule.",
+          "compliant": "No new private data enters those files. Authored questions and objectives are public course material. Course exports can include answer keys and exercise bundles can include hidden checks and reference solutions. Local reports, a separate notebook download and the session practice brief are distinct.",
+          "insufficient_evidence": "A changed export may include private data, but the supplied code does not establish what is serialized or how it is filtered."
+        }
+      },
+      "message": "Inspect the shared file with a used course. Export authored material and keep the learner’s drafts, notes, submissions and assessment history local."
+    }
+  ]
+}

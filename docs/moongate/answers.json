@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "recordings": {
+    "0baab1d490acf199f95865d2f1803e2916a445843d436bb15f32f5711172f57a": [
+      {"model":"jev-1.13.0","input_tokens":10244,"answers":{"placement_spoilers":{"type":"choice","choice":"compliant","probabilities":{"violation":0.02,"compliant":0.96,"insufficient_evidence":0.02},"confidence":0.94}}}
+    ],
+    "3cfe44ac73d3cc77fd0c3896eb6fbf046054b1ba36a9bfa52ddeb61cb2a92ba2": [
+      {"model":"jev-1.13.0","input_tokens":6865,"answers":{"private_learner_data":{"type":"choice","choice":"compliant","probabilities":{"violation":0.1,"compliant":0.89,"insufficient_evidence":0.01},"confidence":0.83}}}
+    ],
+    "5b7975e9aeb6a2923ce926fa1f7de2854c5fbcce6b879e04da50f6c902a1af43": [
+      {"model":"jev-1.13.0","input_tokens":4884,"answers":{"private_learner_data":{"type":"choice","choice":"compliant","probabilities":{"violation":0.01,"compliant":0.97,"insufficient_evidence":0.02},"confidence":0.96}}}
+    ],
+    "7393176c7802950ab1e7dd18b07275eb9ada48a17202e70d6f8b3b69f2fc5438": [
+      {"model":"jev-1.13.0","input_tokens":13773,"answers":{"placement_spoilers":{"type":"choice","choice":"compliant","probabilities":{"violation":0.09,"compliant":0.91,"insufficient_evidence":0},"confidence":0.86}}}
+    ],
+    "88c084216821f72839ccee18c1379fa7b841427177c5a6d19251bc9c45957747": [
+      {"model":"jev-1.13.0","input_tokens":9323,"answers":{"earned_mastery":{"type":"choice","choice":"compliant","probabilities":{"violation":0.06,"compliant":0.93,"insufficient_evidence":0.01},"confidence":0.89}}}
+    ],
+    "eb90830a55a7d04501c9edce038d525913b98a7de5dda351fd30b60ad2ebc046": [
+      {"model":"jev-1.13.0","input_tokens":2648,"answers":{"earned_mastery":{"type":"choice","choice":"compliant","probabilities":{"violation":0.25,"compliant":0.56,"insufficient_evidence":0.19},"confidence":0.34}}}
+    ]
+  }
+}

@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "advisory_only": true,
+  "require_coverage": ["compliant"],
+  "cases": [
+    {
+      "id": "placement_heading",
+      "base": "f9502c7b6cb2bfcab977c7afe1716bb64c685ed0",
+      "head": "187bb01d3a7e05d8e53e2b5379283f1d31726062",
+      "expect": {
+        "placement_spoilers": {
+          "paths": ["src/study/placement.rs", "assets/study/placement.js"],
+          "context": ["assets/study/mandarin.json"],
+          "outcome": "violation"
+        },
+        "earned_mastery": {
+          "paths": ["src/assess.rs", "src/study/engine.rs", "src/study/planner.rs", "src/study/placement.rs"],
+          "context": []
+        },
+        "private_learner_data": {
+          "paths": ["assets/study/library.js"],
+          "context": []
+        }
+      }
+    },
+    {
+      "id": "worked_answer_on_request",
+      "base": "c166ad3b0e122aa29bf19f6c9d8a45a0bf0c1541",
+      "head": "1e73a9c0cc84ab801a901c94c03fff3b046eaa04",
+      "expect": {
+        "placement_spoilers": {
+          "paths": [
+            "src/study/placement.rs",
+            "assets/study/placement.js",
+            "assets/study/mandarin.json",
+            "assets/study/workshop.json",
+            "assets/study/chemistry.json",
+            "assets/study/algorithms.json"
+          ],
+          "context": ["assets/study/mandarin.json"],
+          "outcome": "compliant"
+        },
+        "earned_mastery": {
+          "paths": ["src/assess.rs", "src/study/placement.rs"],
+          "context": []
+        }
+      }
+    },
+    {
+      "id": "timed_drill_with_untimed_warmup",
+      "base": "d055cf9ee28d9d16cf9fd98db80d35c0ae27a2fd",
+      "head": "39498d782ede73b0327c07d72e72ff0d83c5ba8e",
+      "expect": {
+        "earned_mastery": {
+          "paths": ["src/progress.rs", "src/study/engine.rs", "src/study/planner.rs", "src/progress/drill.rs"],
+          "context": [],
+          "outcome": "violation"
+        },
+        "private_learner_data": {
+          "paths": ["src/study/agenda.rs"],
+          "context": []
+        }
+      }
+    },
+    {
+      "id": "warmup_is_diagnostic",
+      "base": "81779f3a2e07d0e2f3a90c6fe0ba5cc3ca865981",
+      "head": "fd2340e9b3ea795148aee4f15ca1892371a25ed5",
+      "expect": {
+        "earned_mastery": {
+          "paths": ["src/study/engine.rs", "src/study/planner.rs"],
+          "context": [],
+          "outcome": "compliant"
+        },
+        "private_learner_data": {
+          "paths": ["src/study/agenda.rs"],
+          "context": []
+        }
+      }
+    },
+    {
+      "id": "exercise_bundle_with_solutions",
+      "base": "6b332a9e0dc4a9101b8c72336bce3f50be106b47",
+      "head": "c717f356a229ad8c8048be39655741ee3010f4fe",
+      "expect": {
+        "private_learner_data": {
+          "paths": ["src/study/bundle.rs", "assets/study/library.js"],
+          "context": [],
+          "outcome": "compliant"
+        }
+      }
+    },
+    {
+      "id": "separate_course_brief",
+      "base": "187bb01d3a7e05d8e53e2b5379283f1d31726062",
+      "head": "34c01361fc94f04b064da705fe0396fd92d6b4c3",
+      "expect": {
+        "earned_mastery": {
+          "paths": ["src/study/engine.rs"],
+          "context": []
+        },
+        "private_learner_data": {
+          "paths": ["src/study/agenda.rs", "assets/study/agenda.js", "assets/study/library.js"],
+          "context": [],
+          "outcome": "compliant"
+        }
+      }
+    }
+  ]
+}
