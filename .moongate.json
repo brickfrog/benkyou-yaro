@@ -6,22 +6,36 @@
       "id": "placement_spoilers",
       "source": "docs/STUDY.md, Find a starting point. skill/SKILL.md, keep answers and worked reasoning in feedback.",
       "severity": "advisory",
-      "globs": [
-        "assets/study/*.json",
-        "assets/study/placement.js",
-        "src/study/placement.rs"
-      ],
-      "context": ["assets/study/mandarin.json"],
+      "globs": ["assets/study/*.json", "src/study/placement.rs"],
+      "context": [],
       "question": {
         "type": "choice",
-        "instructions": "Does this patch newly give away a placement answer before the learner chooses Check myself? Placement shows a node's title alongside its probe and reserves probe_answer for comparison unless this patch changes that behavior. Compare visible wording with what the learner must recall. Use the Mandarin starter to check shared screen changes.",
+        "instructions": "Does the change put a worked answer or the requested response into the initial placement question? Check learner-visible probes, examples and hints. The screen displays the probe before comparison. It withholds the topic title, goals and answer guide until Check myself.",
         "criteria": {
-          "violation": "Newly visible wording supplies the requested response, including a translation or equivalent phrase the learner can copy without knowing the answer.",
+          "violation": "A new or changed prompt supplies the response it asks the learner to recall, or the initial question exposes the solution before comparison.",
           "compliant": "No new giveaway. A broad topic label, a stored answer key, an answer revealed on request, a worked lesson outside placement and an unchanged pre-existing clue all qualify.",
           "insufficient_evidence": "The change could reveal an answer, but the evidence does not establish what is asked, what is visible or when it appears."
         }
       },
-      "message": "Check the placement heading and prompt together. Use a broader topic label or move the solution behind Check myself."
+      "message": "Keep the solution out of the placement prompt. Reserve the worked answer for Check myself."
+    },
+    {
+      "id": "placement_screen",
+      "source": "docs/STUDY.md, Find a starting point. Topic titles can contain the answer.",
+      "severity": "advisory",
+      "globs": ["assets/study/placement.js"],
+      "context": [],
+      "thresholds": { "min_probability": 0.70, "min_confidence": 0.55 },
+      "question": {
+        "type": "choice",
+        "instructions": "Only check newly added uses of the active topic title on the unanswered placement screen. Read the + lines in the patch. An unchanged context line containing q.title is NOT an addition. Ignore answer guides, sorting and reports.",
+        "criteria": {
+          "violation": "An added line renders the active topic title (for example q.title) in the question body before comparison.",
+          "compliant": "There is no added title in the unanswered question. An existing title in unchanged context, a removed title, or a title only shown after comparison is fine.",
+          "insufficient_evidence": "An added topic title is rendered but it is unclear which screen displays it."
+        }
+      },
+      "message": "Keep the placement prompt free of topic names and solutions. Show the title or guide when the learner checks their work."
     },
     {
       "id": "earned_mastery",
@@ -31,7 +45,6 @@
         "src/assess.rs",
         "src/progress.rs",
         "src/progress/**/*.rs",
-        "src/study/engine.rs",
         "src/study/planner.rs",
         "src/study/placement.rs"
       ],
@@ -46,6 +59,24 @@
         }
       },
       "message": "Trace which attempt unlocks the topic. Keep predictions and assisted work separate from an independent pass and require the designated performance."
+    },
+    {
+      "id": "drill_credit",
+      "source": "docs/STUDY.md, What counts as progress. Timed skills need a timed performance.",
+      "severity": "advisory",
+      "globs": ["src/study/engine.rs"],
+      "context": [],
+      "thresholds": { "min_probability": 0.70, "min_confidence": 0.55 },
+      "question": {
+        "type": "choice",
+        "instructions": "Check a paired change in engine.rs. A = adds construction of a timed review (Drill::new). B = adds a check for a sibling fluency drill on the same node in diagnostic(). A requires B in the same patch. Check the added lines for both. Also reject removal of B without a replacement. Judge only the diff.",
+        "criteria": {
+          "violation": "Drill::new is added but the sibling Format::Fluency check is absent from the additions, OR the patch removes the sibling check and leaves warm-ups eligible.",
+          "compliant": "The sibling check is added or restored, or neither grading construction nor sibling protection is affected.",
+          "insufficient_evidence": "The patch is truncated or a replacement guard is ambiguous."
+        }
+      },
+      "message": "Check a skill with both an untimed warm-up and a timed drill. The warm-up must be diagnostic and the drill must still earn credit."
     },
     {
       "id": "private_learner_data",

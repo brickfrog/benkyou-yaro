@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "recordings": {
+    "60acf60dedce88cb1cd2ee4d914ffac1291256fef0f5b96f776bf4ee62be89f2": [
+      {"model":"jev-1.13.0","input_tokens":3103,"answers":{"drill_credit":{"type":"choice","choice":"violation","probabilities":{"violation":0.72,"compliant":0.23,"insufficient_evidence":0.05},"confidence":0.58}}}
+    ],
+    "836c48d9adf8b2cc70fdcbd73fe3d53ee09ec20edf56781b05ad26fa8c0712f6": [
+      {"model":"jev-1.13.0","input_tokens":1872,"answers":{"placement_screen":{"type":"choice","choice":"compliant","probabilities":{"violation":0,"compliant":1,"insufficient_evidence":0},"confidence":1}}}
+    ],
+    "cc8fd9731f402e4d6e5a749de9a24982bc1060cf3a97678e16b332d775f025b7": [
+      {"model":"jev-1.13.0","input_tokens":2696,"answers":{"placement_screen":{"type":"choice","choice":"violation","probabilities":{"violation":0.78,"compliant":0.21,"insufficient_evidence":0.01},"confidence":0.67}}}
+    ],
+    "e55487280542970c3168fdd3bf5256cd381a139948a0417dedc0ad15c0a18208": [
+      {"model":"jev-1.13.0","input_tokens":1965,"answers":{"drill_credit":{"type":"choice","choice":"compliant","probabilities":{"violation":0.05,"compliant":0.78,"insufficient_evidence":0.17},"confidence":0.67}}}
+    ]
+  }
+}

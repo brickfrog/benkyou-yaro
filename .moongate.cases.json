@@ -9,11 +9,20 @@
       "head": "187bb01d3a7e05d8e53e2b5379283f1d31726062",
       "expect": {
         "placement_spoilers": {
-          "paths": ["src/study/placement.rs", "assets/study/placement.js"],
-          "context": ["assets/study/mandarin.json"]
+          "paths": ["src/study/placement.rs"],
+          "context": []
+        },
+        "placement_screen": {
+          "paths": ["assets/study/placement.js"],
+          "context": [],
+          "outcome": "violation"
         },
         "earned_mastery": {
-          "paths": ["src/assess.rs", "src/study/engine.rs", "src/study/planner.rs", "src/study/placement.rs"],
+          "paths": ["src/assess.rs", "src/study/planner.rs", "src/study/placement.rs"],
+          "context": []
+        },
+        "drill_credit": {
+          "paths": ["src/study/engine.rs"],
           "context": []
         },
         "private_learner_data": {
@@ -30,13 +39,17 @@
         "placement_spoilers": {
           "paths": [
             "src/study/placement.rs",
-            "assets/study/placement.js",
             "assets/study/mandarin.json",
             "assets/study/workshop.json",
             "assets/study/chemistry.json",
             "assets/study/algorithms.json"
           ],
-          "context": ["assets/study/mandarin.json"]
+          "context": []
+        },
+        "placement_screen": {
+          "paths": ["assets/study/placement.js"],
+          "context": [],
+          "outcome": "compliant"
         },
         "earned_mastery": {
           "paths": ["src/assess.rs", "src/study/placement.rs"],
@@ -50,8 +63,13 @@
       "head": "39498d782ede73b0327c07d72e72ff0d83c5ba8e",
       "expect": {
         "earned_mastery": {
-          "paths": ["src/progress.rs", "src/study/engine.rs", "src/study/planner.rs", "src/progress/drill.rs"],
+          "paths": ["src/progress.rs", "src/study/planner.rs", "src/progress/drill.rs"],
           "context": []
+        },
+        "drill_credit": {
+          "paths": ["src/study/engine.rs"],
+          "context": [],
+          "outcome": "violation"
         },
         "private_learner_data": {
           "paths": ["src/study/agenda.rs"],
@@ -65,8 +83,13 @@
       "head": "fd2340e9b3ea795148aee4f15ca1892371a25ed5",
       "expect": {
         "earned_mastery": {
-          "paths": ["src/study/engine.rs", "src/study/planner.rs"],
+          "paths": ["src/study/planner.rs"],
           "context": []
+        },
+        "drill_credit": {
+          "paths": ["src/study/engine.rs"],
+          "context": [],
+          "outcome": "compliant"
         },
         "private_learner_data": {
           "paths": ["src/study/agenda.rs"],
@@ -90,7 +113,7 @@
       "base": "187bb01d3a7e05d8e53e2b5379283f1d31726062",
       "head": "34c01361fc94f04b064da705fe0396fd92d6b4c3",
       "expect": {
-        "earned_mastery": {
+        "drill_credit": {
           "paths": ["src/study/engine.rs"],
           "context": []
         },
@@ -105,7 +128,7 @@
       "base": "4a3ae7d3e77b92fd460943b23b866766dde21b23",
       "head": "f9502c7b6cb2bfcab977c7afe1716bb64c685ed0",
       "expect": {
-        "earned_mastery": {
+        "drill_credit": {
           "paths": ["src/study/engine.rs"],
           "context": []
         },
@@ -120,9 +143,9 @@
       "base": "1e73a9c0cc84ab801a901c94c03fff3b046eaa04",
       "head": "66332cb339b9db143b0f8e77a7e1cb34ee42f728",
       "expect": {
-        "placement_spoilers": {
+        "placement_screen": {
           "paths": ["assets/study/placement.js"],
-          "context": ["assets/study/mandarin.json"]
+          "context": []
         },
         "private_learner_data": {
           "paths": ["assets/study/agenda.js", "assets/study/library.js"],

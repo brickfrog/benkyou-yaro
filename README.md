@@ -238,30 +238,20 @@ commit and publish the matching skill and binary together.
 
 ### Reviewing study changes
 
-[Moongate](https://github.com/brickfrog/moongate) checks for placement clues
-that give away an answer, mastery awarded without the required performance
-and private learner data in shared course files. These checks run in CI.
-The study app itself uses no model.
+The [Chromium test](tests/study_browser.cjs) checks what a learner sees
+before and after **Check myself**. The [CLI tests](tests/study_e2e.rs)
+check that a warm-up cannot pass a timed skill and a real performance can.
+Both run in CI and can fail the build.
 
-- **Policy tests** replay [ten historical changes](.moongate.cases.json) offline.
-  They check which files each rule selects and keep every rule advisory.
-- **Live review** runs on same-repository pull requests, excluding Dependabot.
-  It uses the [base branch policy](.moongate.json) and sends matching patches
-  to TypeSafe Jev. The placement rule also includes the Mandarin starter so a
-  screen change can be checked against real prompts. Findings appear as
-  warnings. Removing the `TYPESAFE_API_KEY` Actions secret disables live review.
+[Moongate](https://github.com/brickfrog/moongate) adds advisory review for
+placement clues, unearned mastery and private learner data in shared files.
+CI runs `moongate replay` offline on [ten changes](.moongate.cases.json),
+including four [recorded decisions](.moongate.answers.json).
 
-The first trial missed the Mandarin heading that supplied both translations
-and an untimed warm-up that passed a timed drill. Two of four clean changes
-went to human review. No known privacy violation was tested. Keep the
-behavioral tests for these contracts.
-
-With a full clone and Moongate v0.2.0, the second command replays those six
-recorded judgments offline. It exits 1 for the four mismatches.
-
-```sh
-moongate replay
-moongate replay --cases docs/moongate/cases.json --answers docs/moongate/answers.json
-```
+Live review runs on same-repository pull requests, excluding Dependabot.
+It uses the [base branch policy](.moongate.json) and sends matching patches
+to TypeSafe Jev. Removing the `TYPESAFE_API_KEY` Actions secret disables live
+review. The study app uses no model. See the [review trials](docs/moongate/)
+for the evidence behind the warning thresholds and their limitations.
 
 [DESIGN.md](DESIGN.md) preserves the original design rationale and research notes.
