@@ -847,6 +847,36 @@ async function management(p) {
   console.log("PASS edit, archive, delete, restore with a name conflict, preserve notes and reviews");
 }
 
+async function placementClues(p) {
+  // An imported course or an older copy can name the answers in the topic title.
+  const course = cli("schema", "--study", "--sample", "mandarin");
+  course.goal.target = "Menu vocabulary";
+  const drinks = course.nodes.find((n) => n.id === "drinks");
+  assert.doesNotMatch(drinks.title, /\b(?:tea|coffee)\b/i);
+  drinks.title = "Tea and coffee";
+  const file = path.join(base, "menu.json");
+  fs.writeFileSync(file, JSON.stringify(course));
+  cli("init", "menu", "--from", file);
+  cli("record", "menu", "cups", "fail");
+  await p.reload();
+  await click(p, "Manage Menu vocabulary");
+  await click(p, "Placement check");
+  await ready(p, ".probe");
+  assert.equal(await p.innerText(".probe"), drinks.probe);
+  assert.doesNotMatch(await p.innerText(".placement"), /\b(?:tea|coffee)\b/i);
+  await click(p, "Check myself");
+  await ready(p, ".probe-answer");
+  assert.equal(await p.textContent(".placement .subject"), drinks.title);
+  assert.match(await p.innerText(".probe-answer"), /tea.*coffee/i);
+  await p.reload();
+  await ready(p, ".probe");
+  assert.equal(await p.innerText(".probe"), drinks.probe);
+  assert.doesNotMatch(await p.innerText(".placement"), /\b(?:tea|coffee)\b/i);
+  await click(p, "All sets");
+  await ready(p, ".goal-row");
+  console.log("PASS placement keeps translations hidden before comparison and after reload");
+}
+
 async function placement(p) {
   const name = "Ordering in Mandarin";
   if (!(await p.locator(".starter").first().isVisible()))
@@ -1087,6 +1117,7 @@ async function main() {
     }
     await formatting(p);
     await management(p);
+    await placementClues(p);
     await placement(p);
     await agenda(p);
     await dailyPlan(p);

@@ -90,6 +90,8 @@ function placementPage(key, data, stage) {
     );
   } else if (stage === "question") {
     const q = data.question;
+    // Course authors can put the answer in a topic name.
+    const subject = text("eyebrow subject", "From memory");
     const predict = listField("How do you expect to do?", [
       ["", "No prediction"],
       ["yes", "I expect to get it"],
@@ -120,6 +122,7 @@ function placementPage(key, data, stage) {
         });
         predict.input.disabled = true;
         draft.input.readOnly = true;
+        subject.textContent = q.title;
         const rubric = goals.length ? goals : ["I could explain the entire answer without help."];
         controls.replaceChildren(
           h("strong", {}, "Check your work"),
@@ -144,7 +147,7 @@ function placementPage(key, data, stage) {
       "paper stack",
       div(
         "spread",
-        text("eyebrow subject", q.title),
+        subject,
         text("small muted", plural(data.asked, "probe") + " seen")
       ),
       q.reask &&

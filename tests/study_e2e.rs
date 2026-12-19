@@ -1075,29 +1075,38 @@ fn spelling_confirmation_is_durable_ungraded_and_available_only_once() {
 
 #[test]
 fn an_untimed_warmup_cannot_certify_a_timed_drill() {
-    let l = Learner::new();
-    l.pairs("Six times eight :: 48");
-    let mut course = l.ok(&["export", "test"]);
-    course["nodes"][0]["kind"] = json!("tool");
-    course["nodes"][0]["gradable"] = json!(true);
-    course["items"].as_array_mut().unwrap().push(json!({
-        "kind":"fluency","id":"timed","node":"q1","prompt":"8 × 6","answers":["48"],"target_ms":2000
-    }));
-    fs::write(l.goal("test"), course.to_string()).unwrap();
-    assert_eq!(l.ok(&["next", "test"])["prompt"]["diagnostic"], true);
-    let result = l.ok(&["next", "test", "--answer", "48"]);
-    assert_eq!(result["credit"]["source"], "diagnostic");
-    assert_eq!(result["inventory"]["demonstrated"], 0);
-    assert_eq!(result["inventory"]["needs_practice"], json!([]));
-    let drill = l.ok(&["next", "test", "--continue"]);
-    assert_eq!(drill["prompt"]["id"], "timed");
-    assert_eq!(drill["prompt"]["diagnostic"], false);
-    assert_eq!(drill["prompt"]["drill"], Value::Null);
-    assert_eq!(
-        l.ok(&["next", "test", "--answer", "48", "--response-ms", "900"])["credit"]["drill"]
-            ["samples"],
-        1
-    );
+    for kind in ["skill", "tool"] {
+        let l = Learner::new();
+        l.pairs("Six times eight :: 48");
+        let mut course = l.ok(&["export", "test"]);
+        course["nodes"][0]["kind"] = json!(kind);
+        course["nodes"][0]["gradable"] = json!(true);
+        course["items"].as_array_mut().unwrap().push(json!({
+            "kind":"fluency","id":"timed","node":"q1","prompt":"8 × 6","answers":["48"],"target_ms":2000
+        }));
+        fs::write(l.goal("test"), course.to_string()).unwrap();
+        assert_eq!(l.ok(&["next", "test"])["prompt"]["diagnostic"], true);
+        let result = l.ok(&["next", "test", "--answer", "48"]);
+        assert_eq!(result["credit"]["source"], "diagnostic");
+        assert_eq!(result["inventory"]["demonstrated"], 0);
+        assert_eq!(result["inventory"]["needs_practice"], json!([]));
+        assert_eq!(l.ok(&["overview", "test"])["inventory"]["demonstrated"], 0);
+
+        // The warm-up must neither enter the five-sample window nor prevent a real pass.
+        for sample in 1..=5 {
+            let drill = l.ok(&["next", "test", "--continue"]);
+            assert_eq!(drill["prompt"]["id"], "timed");
+            assert_eq!(drill["prompt"]["diagnostic"], false);
+            if sample == 1 {
+                assert_eq!(drill["prompt"]["drill"], Value::Null);
+            }
+            let credit =
+                &l.ok(&["next", "test", "--answer", "48", "--response-ms", "900"])["credit"];
+            assert_eq!(credit["drill"]["samples"], sample);
+            assert_eq!(credit["demonstrated"], sample == 5);
+        }
+        assert_eq!(l.ok(&["overview", "test"])["inventory"]["demonstrated"], 1);
+    }
 }
 
 #[test]

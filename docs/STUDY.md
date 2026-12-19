@@ -54,8 +54,9 @@ a gap and sets aside dependent topics for study. Leave a topic undecided if
 you are unsure. Placement never overwrites an active practice prompt.
 
 Answer each probe aloud, on paper or in the scratch field. Scratch text
-stays in the current tab. **Check myself** reveals the objectives and
-the author's worked answer when available. Comparing a response records
+stays in the current tab. A topic name can give away the answer, so the
+question screen hides it until you choose **Check myself**. That also
+reveals the objectives and any worked answer. Comparing a response records
 no grade. Judge your own work, or use **I don’t know** to record a miss.
 **Question is unclear** flags the prompt for rewriting without grading
 the learner.

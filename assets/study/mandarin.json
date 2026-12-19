@@ -8,7 +8,7 @@
   "nodes": [
     {
       "id": "drinks",
-      "title": "Tea and coffee",
+      "title": "At the café",
       "kind": "fact",
       "probe": "What do 茶 and 咖啡 mean?",
       "probe_answer": "茶 (chá) means tea. 咖啡 (kāfēi) means coffee.",
